@@ -10,6 +10,7 @@ kotlin {
     sourceSets {
         commonMain { dependencies { api(project(":sweeteditor-core")); implementation(libs.compose.ui); implementation(libs.compose.foundation) } }
         commonTest { dependencies { implementation(kotlin("test")) } }
+        jvmTest { dependencies { implementation(libs.compose.desktop) } }
     }
 }
 

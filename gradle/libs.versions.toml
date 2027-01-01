@@ -8,6 +8,7 @@ dokka = "2.0.0"
 kotlinx-coroutines-core = { group="org.jetbrains.kotlinx", name="kotlinx-coroutines-core", version.ref="coroutines" }
 compose-ui = { group="org.jetbrains.compose.ui", name="ui", version.ref="composeMultiplatform" }
 compose-foundation = { group="org.jetbrains.compose.foundation", name="foundation", version.ref="composeMultiplatform" }
+compose-desktop = { group="org.jetbrains.compose.desktop", name="desktop-jvm", version.ref="composeMultiplatform" }
 [plugins]
 kotlin-multiplatform = { id="org.jetbrains.kotlin.multiplatform", version.ref="kotlin" }
 kotlin-android = { id="org.jetbrains.kotlin.android", version.ref="kotlin" }
