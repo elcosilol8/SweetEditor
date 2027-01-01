@@ -88,6 +88,13 @@ jobs:
       - name: Build core static library (iOS device + simulator)
         run: |
           set -e
+          # Upstream simdutf selection matches lowercase "simulator"
+          # against the resolved sysroot path (.../iPhoneSimulator.sdk),
+          # so the simulator build silently merges the device prebuilt
+          # and linking fails. Patch the checkout (CI only) to match
+          # case-insensitively; the submodule itself stays untouched.
+          sed -i.bak 's/\.\*simulator\.\*/.*[Ss]imulator.*/' external/SweetEditor/3dparty/simdutf/sweeteditor_3p.cmake
+          grep -n "imulator" external/SweetEditor/3dparty/simdutf/sweeteditor_3p.cmake
           for spec in "iosArm64 iphoneos arm64" "iosSimulatorArm64 iphonesimulator simulator-arm64"; do
             set -- $spec; TARGET=$1; SDK=$2; SIMDUTF=$3
             SYSROOT=$(xcrun --sdk $SDK --show-sdk-path)
@@ -100,7 +107,7 @@ jobs:
               -DSWEETEDITOR_BUILD_SHARED=OFF
             cmake --build build/native-ios-build/$TARGET -j
             mkdir -p build/native-ios/$TARGET
-            ARCHIVES="$(find build/native-ios-build/$TARGET -name "*.a" ! -name "*catch2*" ! -path "*/CMakeFiles/*" | sort) external/SweetEditor/3dparty/simdutf/lib/ios/$SIMDUTF/release/libsimdutf.a"
+            ARCHIVES=$(find build/native-ios-build/$TARGET -type f -name "*.a" ! -name "*catch2*" ! -path "*/CMakeFiles/*" ! -path "*/temp_extract/*" | sort)
             echo "$TARGET archives:"; echo "$ARCHIVES"
             test -n "$ARCHIVES"
             libtool -static -o build/native-ios/$TARGET/libsweeteditor.a $ARCHIVES
