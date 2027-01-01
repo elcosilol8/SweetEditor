@@ -38,6 +38,7 @@ import kotlinx.cinterop.FloatVar
 import kotlinx.cinterop.StableRef
 import kotlinx.cinterop.UByteVar
 import kotlinx.cinterop.ULongVar
+import kotlinx.cinterop.value
 import kotlinx.cinterop.UShortVar
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
@@ -119,7 +120,7 @@ internal class IosNativeEditorSession(
     private val editor: Long,
     private val document: Long,
     private val measurerRef: StableRef<NativeTextMeasurer>,
-    private val measurerStruct: CPointer<text_measurer_t>,
+    private val measurerStruct: text_measurer_t,
 ) : NativeEditorSession {
     private var closed: Boolean = false
 
@@ -338,7 +339,7 @@ internal class IosNativeEditorSession(
             free_editor(editor)
             free_document(document)
         }
-        nativeHeap.free(measurerStruct)
+        nativeHeap.free(measurerStruct.ptr)
         measurerRef.dispose()
     }
 }
@@ -397,7 +398,7 @@ public actual fun createNativeEditorSession(
     val editor = try {
         options.usePinned { pinned ->
             create_editor(
-                measurerStruct.readValue(),
+                measurerStruct.ptr,
                 pinned.addressOf(0).reinterpret<UByteVar>(),
                 options.size.toULong(),
             )
@@ -407,7 +408,7 @@ public actual fun createNativeEditorSession(
     }
     if (editor == 0L) {
         free_document(document)
-        nativeHeap.free(measurerStruct)
+        nativeHeap.free(measurerStruct.ptr)
         measurerRef.dispose()
         error(
             "SweetEditor native session creation failed (create_editor returned null). " +
