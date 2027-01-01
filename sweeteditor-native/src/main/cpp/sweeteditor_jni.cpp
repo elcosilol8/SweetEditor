@@ -63,7 +63,7 @@ struct EnvScope {
             return;
         }
         env = nullptr;
-        if (g_vm->AttachCurrentThread(reinterpret_cast<JNIEnv**>(&env), nullptr) == JNI_OK) {
+        if (g_vm->AttachCurrentThread(reinterpret_cast<void**>(&env), nullptr) == JNI_OK) {
             attached = true;
         } else {
             env = nullptr;
