@@ -1,0 +1,15 @@
+[versions]
+kotlin = "2.5.0"
+composeMultiplatform = "1.12.1"
+agp = "9.5.3"
+coroutines = "1.11.0"
+[libraries]
+kotlinx-coroutines-core = { group="org.jetbrains.kotlinx", name="kotlinx-coroutines-core", version.ref="coroutines" }
+compose-ui = { group="org.jetbrains.compose.ui", name="ui", version.ref="composeMultiplatform" }
+compose-foundation = { group="org.jetbrains.compose.foundation", name="foundation", version.ref="composeMultiplatform" }
+[plugins]
+kotlin-multiplatform = { id="org.jetbrains.kotlin.multiplatform", version.ref="kotlin" }
+kotlin-android = { id="org.jetbrains.kotlin.android", version.ref="kotlin" }
+compose-multiplatform = { id="org.jetbrains.compose", version.ref="composeMultiplatform" }
+compose-compiler = { id="org.jetbrains.kotlin.plugin.compose", version.ref="kotlin" }
+android-kmp-library = { id="com.android.kotlin.multiplatform.library", version.ref="agp" }

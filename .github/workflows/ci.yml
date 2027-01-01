@@ -1,0 +1,20 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify submodule + licenses
+        run: |
+          test -f external/SweetEditor/LICENSE || test -f external/SweetEditor/LICENSE.md
+          grep -qi "MIT" external/SweetEditor/LICENSE* 
+          test -f LICENSE && test -f NOTICE
+      - name: Core tests (JVM)
+        run: ./gradlew :sweeteditor-core:jvmTest --stacktrace
+      - name: Compile compose + native (JVM)
+        run: ./gradlew :sweeteditor-compose:compileKotlinJvm :sweeteditor-native:compileKotlinJvm --stacktrace
