@@ -76,7 +76,7 @@ class EditorOptionsApplyTest {
                 model.splitLineVisible,
                 "core split-line default differs from EditorOptions default",
             )
-            val metrics = decodeLayoutMetrics(assertNotNull(s.layoutMetricsPayload()))
+            val metrics = decodeLayoutMetrics(assertNotNull(s.layoutMetricsPayload())); println("METRICS add=${metrics.lineSpacingAdd} mult=${metrics.lineSpacingMult} pad=${metrics.contentStartPadding}")
             assertEquals(defaults.lineSpacingAddPx, metrics.lineSpacingAdd, "actual add=${metrics.lineSpacingAdd} mult=${metrics.lineSpacingMult} pad=${metrics.contentStartPadding}")
             assertEquals(defaults.lineSpacingMultiplier, metrics.lineSpacingMult)
             assertEquals(defaults.contentStartPaddingPx, metrics.contentStartPadding)
@@ -118,7 +118,7 @@ class EditorOptionsApplyTest {
             val model = assertNotNull(s.renderModel())
             assertEquals(CurrentLineMode.BORDER.ordinal, model.currentLineRenderMode)
             assertFalse(model.splitLineVisible)
-            val metrics = decodeLayoutMetrics(assertNotNull(s.layoutMetricsPayload()))
+            val metrics = decodeLayoutMetrics(assertNotNull(s.layoutMetricsPayload())); println("METRICS add=${metrics.lineSpacingAdd} mult=${metrics.lineSpacingMult} pad=${metrics.contentStartPadding}")
             assertEquals(2f, metrics.lineSpacingAdd)
             assertEquals(1.5f, metrics.lineSpacingMult)
             assertEquals(6f, metrics.contentStartPadding)

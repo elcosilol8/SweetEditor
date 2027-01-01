@@ -2,6 +2,7 @@ package io.github.rotalexdev.sweeteditor.native
 
 import io.github.rotalexdev.sweeteditor.core.CoreImeCommand
 import io.github.rotalexdev.sweeteditor.core.CoreImeOffsetRange
+import io.github.rotalexdev.sweeteditor.core.CoreImeSelection
 import io.github.rotalexdev.sweeteditor.core.decodeImeState
 import io.github.rotalexdev.sweeteditor.core.encodeImeCommandBatch
 import kotlin.test.Test
@@ -41,26 +42,33 @@ class ImeSoleEntryTest {
             }
             fun range(start: Long, end: Long) =
                 CoreImeOffsetRange(coordinateSpace = 0, startUtf16 = start, endUtf16 = end)
+            fun cmd(kind: Int, start: Long, end: Long, text: String = "", caret: Long = end) =
+                CoreImeCommand(
+                    kind = kind,
+                    targetRange = range(start, end),
+                    selectionAfter = CoreImeSelection(0, caret, caret, 0),
+                    text = text,
+                )
             // Composition: begin + update carries provisional text.
             apply(
-                CoreImeCommand(kind = 1, targetRange = range(2, 2)),
-                CoreImeCommand(kind = 2, targetRange = range(2, 2), text = "x"),
+                cmd(1, 2, 2),
+                cmd(2, 2, 2, "x", caret = 3),
             )
-            assertEquals("abx", s.text, "provisional composition text lives in the document")
+            println("IME after begin+update text=${s.text}"); assertEquals("abx", s.text, "provisional composition text lives in the document")
             // Update replaces the provisional text once.
-            apply(CoreImeCommand(kind = 2, targetRange = range(2, 3), text = "yz"))
+            apply(cmd(2, 2, 3, "yz", caret = 4))
             assertTrue(s.text == "abyz", "after update actual=${s.text}")
             // Commit final text + finish: no duplication.
             apply(
-                CoreImeCommand(kind = 3, targetRange = range(2, 4), text = "yz"),
-                CoreImeCommand(kind = 4, targetRange = range(2, 4)),
+                cmd(3, 2, 4, "yz"),
+                cmd(4, 2, 4),
             )
             assertEquals("abyz", s.text, "commit must not duplicate the composition")
             // Plain typing as COMMIT_TEXT over the caret range.
-            apply(CoreImeCommand(kind = 3, targetRange = range(4, 4), text = "!"))
+            apply(cmd(3, 4, 4, "!", caret = 5))
             assertEquals("abyz!", s.text)
             // Deletion as COMMIT_TEXT with empty text over the range.
-            apply(CoreImeCommand(kind = 3, targetRange = range(4, 5), text = ""))
+            apply(cmd(3, 4, 5, "", caret = 4))
             assertEquals("abyz", s.text)
             s.imeEndSession(id)
 
