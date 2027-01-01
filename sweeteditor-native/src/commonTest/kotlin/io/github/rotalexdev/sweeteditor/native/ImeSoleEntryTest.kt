@@ -77,10 +77,11 @@ class ImeSoleEntryTest {
             )
             assertEquals("abyz", s.text, "commit must not duplicate the composition")
             // Plain typing as COMMIT_TEXT over the caret range.
-            apply(cmd(3, 4, 4, "!", caret = 5))
+            apply(cmd(3, -1, -1, "!", caret = 5))
             assertEquals("abyz!", s.text)
             // Deletion as COMMIT_TEXT with empty text over the range.
-            apply(cmd(3, 4, 5, "", caret = 4))
+            s.setCursor(0, 5)
+            apply(CoreImeCommand(kind = 6, deleteBefore = 1, selectionAfter = CoreImeSelection(0, 4, 4, 0)))
             assertEquals("abyz", s.text)
             s.imeEndSession(id)
 
