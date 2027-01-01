@@ -8,10 +8,23 @@ Status: v1 in development in `elcosilol8/SweetEditor` (CI account).
 Transfer to `rotalexdev` and Maven publication happen only when the owner decides.
 
 ## Scope v1
-Read-only code surface for Android + desktop JVM: syntax highlighting,
-folding, selection, copy, tabs-per-file state, autocomplete provider
-architecture (off). Pure-Kotlin engine fallback; native JNI engine behind
-the same `EditorEngine` interface.
+Read-only code surface: syntax highlighting, folding, selection, copy,
+tabs-per-file state, autocomplete provider architecture (off). Pure-Kotlin
+engine fallback; native engine behind the same `EditorEngine` interface.
+
+## Targets and limits
+
+All modules (`sweeteditor-core`, `sweeteditor-compose`, `sweeteditor-native`)
+declare the full KMP target set: Android, JVM desktop, iOS arm64, iOS
+simulator arm64, JS (browser + Node) and Wasm/JS (browser + Node). CI runs
+JVM, JS/Node and Wasm/Node tests plus Android compilation on Ubuntu, and iOS
+device/simulator compilation plus simulator tests on a macOS runner.
+
+Limits, stated plainly: the native MIT core is **not linked yet on any
+target**. `sweeteditor-native` attempts `System.loadLibrary` on Android/JVM
+and reports unavailable elsewhere; every target currently renders through
+the pure-Kotlin engine. Browser tests (Karma) are not run in CI yet; JS and
+Wasm are test-verified on Node. No Maven publication yet.
 
 ## License
 Wrapper code: Apache-2.0 (see LICENSE). Native core: MIT, attribution in NOTICE.

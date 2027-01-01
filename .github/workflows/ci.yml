@@ -1,7 +1,8 @@
 name: CI
 on: [push, pull_request]
 jobs:
-  build:
+  linux:
+    name: Android + JVM + JS + Wasm (ubuntu)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -12,9 +13,31 @@ jobs:
       - name: Verify submodule + licenses
         run: |
           test -f external/SweetEditor/LICENSE || test -f external/SweetEditor/LICENSE.md
-          grep -qi "MIT" external/SweetEditor/LICENSE* 
+          grep -qi "MIT" external/SweetEditor/LICENSE*
           test -f LICENSE && test -f NOTICE
-      - name: Core tests (JVM)
-        run: ./gradlew :sweeteditor-core:jvmTest --stacktrace
-      - name: Compile compose + native (JVM)
-        run: ./gradlew :sweeteditor-compose:compileKotlinJvm :sweeteditor-native:compileKotlinJvm --stacktrace
+      - name: JVM tests (all modules)
+        run: ./gradlew :sweeteditor-core:jvmTest :sweeteditor-compose:jvmTest :sweeteditor-native:jvmTest --stacktrace
+      - name: JS tests on Node (all modules)
+        run: ./gradlew :sweeteditor-core:jsNodeTest :sweeteditor-compose:jsNodeTest :sweeteditor-native:jsNodeTest --stacktrace
+      - name: Wasm tests on Node (all modules)
+        run: ./gradlew :sweeteditor-core:wasmJsNodeTest :sweeteditor-compose:wasmJsNodeTest :sweeteditor-native:wasmJsNodeTest --stacktrace
+      - name: Compile Android (all modules)
+        run: ./gradlew :sweeteditor-core:compileAndroidMain :sweeteditor-compose:compileAndroidMain :sweeteditor-native:compileAndroidMain --stacktrace
+  ios:
+    name: iOS arm64 + simulator (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile iOS device + simulator (all modules)
+        run: >
+          ./gradlew
+          :sweeteditor-core:compileKotlinIosArm64 :sweeteditor-core:compileKotlinIosSimulatorArm64
+          :sweeteditor-compose:compileKotlinIosArm64 :sweeteditor-compose:compileKotlinIosSimulatorArm64
+          :sweeteditor-native:compileKotlinIosArm64 :sweeteditor-native:compileKotlinIosSimulatorArm64
+          --stacktrace
+      - name: iOS simulator tests (all modules)
+        run: ./gradlew :sweeteditor-core:iosSimulatorArm64Test :sweeteditor-compose:iosSimulatorArm64Test :sweeteditor-native:iosSimulatorArm64Test --stacktrace
