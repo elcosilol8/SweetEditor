@@ -23,8 +23,9 @@ device/simulator compilation plus simulator tests on a macOS runner.
 Limits, stated plainly: the native MIT core is **not linked yet on any
 target**. `sweeteditor-native` attempts `System.loadLibrary` on Android/JVM
 and reports unavailable elsewhere; every target currently renders through
-the pure-Kotlin engine. Browser tests (Karma) are not run in CI yet; JS and
-Wasm are test-verified on Node. No Maven publication yet.
+the pure-Kotlin engine. Browser tests (Karma) are not run in CI yet: JS is test-verified on Node for
+all modules, Wasm on Node for core/native, and compose/Wasm is
+compile-verified (main+test) because Skiko cannot load in Node. No Maven publication yet.
 
 ## License
 Wrapper code: Apache-2.0 (see LICENSE). Native core: MIT, attribution in NOTICE.

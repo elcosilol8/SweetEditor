@@ -19,8 +19,11 @@ jobs:
         run: ./gradlew :sweeteditor-core:jvmTest :sweeteditor-compose:jvmTest :sweeteditor-native:jvmTest --stacktrace
       - name: JS tests on Node (all modules)
         run: ./gradlew :sweeteditor-core:jsNodeTest :sweeteditor-compose:jsNodeTest :sweeteditor-native:jsNodeTest --stacktrace
-      - name: Wasm tests on Node (all modules)
-        run: ./gradlew :sweeteditor-core:wasmJsNodeTest :sweeteditor-compose:wasmJsNodeTest :sweeteditor-native:wasmJsNodeTest --stacktrace
+      # Compose/Wasm loads Skiko, which cannot fetch its wasm in Node;
+      # compose is compile-verified (main+test) here and needs a browser
+      # (Karma) harness for runtime tests. Core/native run on Node.
+      - name: Wasm tests on Node (core+native) + compose compile
+        run: ./gradlew :sweeteditor-core:wasmJsNodeTest :sweeteditor-native:wasmJsNodeTest :sweeteditor-compose:compileTestKotlinWasmJs --stacktrace
       - name: Compile Android (all modules)
         run: ./gradlew :sweeteditor-core:compileAndroidMain :sweeteditor-compose:compileAndroidMain :sweeteditor-native:compileAndroidMain --stacktrace
   ios:
