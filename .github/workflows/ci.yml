@@ -62,7 +62,7 @@ jobs:
       - name: Verify JS/Wasm jars carry compiled core module
         run: |
           set -e
-          for pat in "sweeteditor-native-js-*.jar" "sweeteditor-native-wasm-js-*.jar"; do
+          for pat in "sweeteditor-native-js-*.klib" "sweeteditor-native-wasm-js-*.klib"; do
             JAR=$(find ~/.m2/repository/io/github/rotalexdev -name "$pat" | head -1)
             echo "$pat -> $JAR"
             test -n "$JAR"
@@ -88,8 +88,9 @@ jobs:
       - name: Build core static library (iOS device + simulator)
         run: |
           set -e
-          for spec in "iosArm64 iphoneos" "iosSimulatorArm64 iphonesimulator"; do
-            set -- $spec; TARGET=$1; SYSROOT=$2
+          for spec in "iosArm64 iphoneos arm64" "iosSimulatorArm64 iphonesimulator simulator-arm64"; do
+            set -- $spec; TARGET=$1; SDK=$2; SIMDUTF=$3
+            SYSROOT=$(xcrun --sdk $SDK --show-sdk-path)
             cmake -S external/SweetEditor -B build/native-ios-build/$TARGET \
               -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 \
               -DCMAKE_OSX_SYSROOT=$SYSROOT -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
@@ -99,7 +100,7 @@ jobs:
               -DSWEETEDITOR_BUILD_SHARED=OFF
             cmake --build build/native-ios-build/$TARGET -j
             mkdir -p build/native-ios/$TARGET
-            ARCHIVES=$(find build/native-ios-build/$TARGET -name "*.a" ! -path "*/CMakeFiles/*" | sort)
+            ARCHIVES="$(find build/native-ios-build/$TARGET -name "*.a" ! -name "*catch2*" ! -path "*/CMakeFiles/*" | sort) external/SweetEditor/3dparty/simdutf/lib/ios/$SIMDUTF/release/libsimdutf.a"
             echo "$TARGET archives:"; echo "$ARCHIVES"
             test -n "$ARCHIVES"
             libtool -static -o build/native-ios/$TARGET/libsweeteditor.a $ARCHIVES
