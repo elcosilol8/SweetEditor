@@ -17,7 +17,7 @@ class ParityTest {
         assertEquals("qux bar qux\nbaz", s.document.text)
         s.moveCursorTo(1, 1); s.duplicateLine()
         assertEquals("qux bar qux\nbaz\nbaz", s.document.text)
-        s.deleteLine(); assertEquals(2, s.document.lines.size)
+        s.moveCursorTo(2, 0); s.deleteLine(); assertEquals(2, s.document.lines.size)
     }
     @Test fun completionAndBracketAndFoldAll() {
         val s = SweetEditorState(EditorDocument("fun main() {\n pri\n}"))

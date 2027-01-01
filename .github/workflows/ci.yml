@@ -16,7 +16,7 @@ jobs:
           grep -qi "MIT" external/SweetEditor/LICENSE*
           test -f LICENSE && test -f NOTICE
       - name: JVM tests (all modules)
-        run: ./gradlew :sweeteditor-core:jvmTest :sweeteditor-compose:jvmTest :sweeteditor-native:jvmTest --stacktrace
+        run: ./gradlew :sweeteditor-core:jvmTest :sweeteditor-compose:jvmTest :sweeteditor-native:jvmTest :sample:compileKotlinJvm --stacktrace
       - name: JS tests on Node (all modules)
         run: ./gradlew :sweeteditor-core:jsNodeTest :sweeteditor-compose:jsNodeTest :sweeteditor-native:jsNodeTest --stacktrace
       # Compose/Wasm loads Skiko, which cannot fetch its wasm in Node;
@@ -29,7 +29,7 @@ jobs:
       - name: Publish to Maven local (packaging check, no remote publish)
         run: ./gradlew publishToMavenLocal --stacktrace
       - name: Compile Android (all modules)
-        run: ./gradlew :sweeteditor-core:compileAndroidMain :sweeteditor-compose:compileAndroidMain :sweeteditor-native:compileAndroidMain --stacktrace
+        run: ./gradlew :sweeteditor-core:compileAndroidMain :sweeteditor-compose:compileAndroidMain :sweeteditor-native:compileAndroidMain :sample:compileAndroidMain --stacktrace
   ios:
     name: iOS arm64 + simulator (macOS)
     runs-on: macos-latest
