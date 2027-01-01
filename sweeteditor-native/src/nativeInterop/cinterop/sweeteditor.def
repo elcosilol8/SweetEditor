@@ -1,0 +1,6 @@
+# iOS cinterop against the MIT core C header (submodule external/SweetEditor).
+# Not wired into the build yet (owner approval gate, docs/NATIVE_LINKING.md).
+headers = sweeteditor/c_api.h
+headerFilter = sweeteditor/*
+package = io.github.rotalexdev.sweeteditor.native.cinterop
+compilerOpts = -Iexternal/SweetEditor/include

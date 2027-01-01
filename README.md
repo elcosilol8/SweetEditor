@@ -8,9 +8,11 @@ Status: v1 in development in `elcosilol8/SweetEditor` (CI account).
 Transfer to `rotalexdev` and Maven publication happen only when the owner decides.
 
 ## Scope v1
-Read-only code surface: syntax highlighting, folding, selection, copy,
-tabs-per-file state, autocomplete provider architecture (off). Pure-Kotlin
-engine fallback; native engine behind the same `EditorEngine` interface.
+Code surface: syntax highlighting, folding, selection, copy, tabs-per-file
+state, autocomplete provider architecture (off), plus editable basics
+(insert/delete, caret/drag selection, clipboard, undo/redo, hardware keys).
+Pure-Kotlin engine fallback; native engine behind the same `EditorEngine`
+interface. Soft-keyboard IME session not wired yet.
 
 ## Targets and limits
 
@@ -21,7 +23,8 @@ JVM, JS/Node and Wasm/Node tests plus Android compilation on Ubuntu, and iOS
 device/simulator compilation plus simulator tests on a macOS runner.
 
 Limits, stated plainly: the native MIT core is **not linked yet on any
-target**. `sweeteditor-native` attempts `System.loadLibrary` on Android/JVM
+target** (JNI shim + iOS cinterop prepared; compiling upstream is gated on
+explicit owner approval, see docs/NATIVE_LINKING.md). `sweeteditor-native` attempts `System.loadLibrary` on Android/JVM
 and reports unavailable elsewhere; every target currently renders through
 the pure-Kotlin engine. Browser tests (Karma) are not run in CI yet: JS is test-verified on Node for
 all modules, Wasm on Node for core/native, and compose/Wasm is

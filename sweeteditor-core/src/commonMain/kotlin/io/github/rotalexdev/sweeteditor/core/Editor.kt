@@ -73,7 +73,67 @@ public class SweetEditorState(public var document: EditorDocument, private val e
     public var foldedStarts: Set<Int> = emptySet(); private set
     public var selection: Selection? = null
     public var scrollLine: Int = 0
+    public var readOnly: Boolean = false
+    public var cursor: Cursor = Cursor(0, 0)
+    private val history = EditorHistory()
+    public val canUndo: Boolean get() = history.canUndo
+    public val canRedo: Boolean get() = history.canRedo
     public fun toggleFold(line: Int) { foldedStarts = if (line in foldedStarts) foldedStarts-line else foldedStarts+line }
     public fun render(): RenderModel = engine.render(document, foldedStarts)
     public fun selectedText(): String = selection?.textIn(document) ?: ""
+
+    private fun applyEdit(newText: String, newCursorOffset: Int) {
+        history.push(document)
+        document = EditorDocument(newText, document.languageId, document.version + 1)
+        cursor = document.cursorAt(newCursorOffset)
+        selection = null
+    }
+
+    /** Insert at caret, replacing the selection if any. No-op when read-only. */
+    public fun insertText(text: String) {
+        if (readOnly || (text.isEmpty() && selection == null)) return
+        val sel = selection
+        val start = if (sel != null) document.offsetOf(minOf(sel.startLine, sel.endLine), if (sel.startLine <= sel.endLine) sel.startCol else sel.endCol) else document.offsetOf(cursor.line, cursor.col)
+        val end = if (sel != null) document.offsetOf(maxOf(sel.startLine, sel.endLine), if (sel.startLine <= sel.endLine) sel.endCol else sel.startCol) else start
+        applyEdit(document.text.substring(0, start) + text + document.text.substring(end), start + text.length)
+    }
+
+    public fun deleteBackward() {
+        if (readOnly) return
+        if (selection != null) { insertText(""); return }
+        val off = document.offsetOf(cursor.line, cursor.col)
+        if (off == 0) return
+        applyEdit(document.text.removeRange(off - 1, off), off - 1)
+    }
+
+    public fun deleteForward() {
+        if (readOnly) return
+        if (selection != null) { insertText(""); return }
+        val off = document.offsetOf(cursor.line, cursor.col)
+        if (off >= document.text.length) return
+        applyEdit(document.text.removeRange(off, off + 1), off)
+    }
+
+    public fun selectAll() {
+        val last = document.lines.lastIndex.coerceAtLeast(0)
+        selection = Selection(0, 0, last, document.lines.getOrElse(last) { "" }.length)
+        cursor = Cursor(last, document.lines.getOrElse(last) { "" }.length)
+    }
+
+    public fun moveCursorTo(line: Int, col: Int, extendSelection: Boolean = false) {
+        val l = line.coerceIn(0, document.lines.lastIndex.coerceAtLeast(0))
+        val c = col.coerceIn(0, document.lines.getOrElse(l) { "" }.length)
+        if (extendSelection) {
+            val anchor = selection?.let { Cursor(it.startLine, it.startCol) } ?: cursor
+            selection = Selection(anchor.line, anchor.col, l, c)
+        } else selection = null
+        cursor = Cursor(l, c)
+    }
+
+    public fun copy(clipboard: EditorClipboard) { selectedText().takeIf { it.isNotEmpty() }?.let(clipboard::write) }
+    public fun cut(clipboard: EditorClipboard) { if (!readOnly && selection != null) { copy(clipboard); insertText("") } }
+    public fun paste(clipboard: EditorClipboard) { clipboard.read()?.let(::insertText) }
+
+    public fun undo() { if (!readOnly) history.undo(document)?.let { document = it; selection = null; cursor = document.cursorAt(document.text.length) } }
+    public fun redo() { if (!readOnly) history.redo(document)?.let { document = it; selection = null; cursor = document.cursorAt(document.text.length) } }
 }

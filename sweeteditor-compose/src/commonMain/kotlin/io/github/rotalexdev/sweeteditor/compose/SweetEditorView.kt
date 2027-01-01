@@ -1,18 +1,38 @@
 package io.github.rotalexdev.sweeteditor.compose
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
+import io.github.rotalexdev.sweeteditor.core.EditorClipboard
 import io.github.rotalexdev.sweeteditor.core.SweetEditorState
 import io.github.rotalexdev.sweeteditor.core.TokenKind
 
@@ -21,26 +41,114 @@ public data class SweetEditorTheme(
     val keyword: Color = Color(0xFFFFC300), val string: Color = Color(0xFF06D6A0),
     val number: Color = Color(0xFF4CC9F0), val comment: Color = Color(0xFF9AA5B1),
     val type: Color = Color(0xFF4CC9F0), val gutter: Color = Color(0xFF9AA5B1),
+    val selection: Color = Color(0x664CC9F0), val cursor: Color = Color(0xFFFFC300),
 ) { public fun color(kind: TokenKind): Color = when(kind){ TokenKind.KEYWORD->keyword; TokenKind.STRING->string; TokenKind.NUMBER->number; TokenKind.COMMENT->comment; TokenKind.TYPE->type; TokenKind.PLAIN->foreground } }
 
-/** Read-only Canvas renderer consuming the immutable RenderModel. Tap gutter toggles fold. */
+/**
+ * Canvas renderer + editable basics: tap places caret, drag selects,
+ * gutter tap toggles fold, hardware keys edit (chars, Enter, Backspace,
+ * Delete, arrows, Ctrl/Cmd+A/C/X/V/Z/Y) through the platform clipboard.
+ * Limit: soft-keyboard IME session is not wired yet (Android/iOS need a
+ * platform text-input session); read-only when [editable] is false.
+ */
 @Composable
-public fun SweetEditorView(state: SweetEditorState, modifier: Modifier = Modifier, theme: SweetEditorTheme = SweetEditorTheme(), fontSizeSp: Float = 14f) {
+public fun SweetEditorView(
+    state: SweetEditorState,
+    modifier: Modifier = Modifier,
+    theme: SweetEditorTheme = SweetEditorTheme(),
+    fontSizeSp: Float = 14f,
+    editable: Boolean = false,
+) {
     val measurer = rememberTextMeasurer()
-    val model = remember(state.document, state.foldedStarts) { state.render() }
+    var tick by remember { mutableIntStateOf(0) }
+    val model = remember(state.document, state.foldedStarts, tick) { state.render() }
     val style = TextStyle(color = theme.foreground, fontSize = fontSizeSp.sp, fontFamily = FontFamily.Monospace)
     val lineHeight = fontSizeSp * 1.45f
-    Canvas(modifier.fillMaxSize().pointerInput(model) {
-        detectTapGestures { offset ->
-            val row = (offset.y / (lineHeight * density)).toInt()
-            val line = model.lines.getOrNull(row)
-            if (line != null && line.foldable && offset.x < 56f * density) state.toggleFold(line.index)
+    val clipboardManager = LocalClipboardManager.current
+    val clipboard = remember(clipboardManager) {
+        object : EditorClipboard {
+            override fun read(): String? = clipboardManager.getText()?.text
+            override fun write(text: String) { clipboardManager.setText(AnnotatedString(text)) }
         }
-    }) {
+    }
+    val focusRequester = remember { FocusRequester() }
+    fun bump() { tick++ }
+
+    Canvas(
+        modifier.fillMaxSize()
+            .focusRequester(focusRequester)
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                if (!editable || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val mod = event.isCtrlPressed || event.isMetaPressed
+                val handled = when {
+                    mod && event.key == Key.A -> { state.selectAll(); true }
+                    mod && event.key == Key.C -> { state.copy(clipboard); true }
+                    mod && event.key == Key.X -> { state.cut(clipboard); true }
+                    mod && event.key == Key.V -> { state.paste(clipboard); true }
+                    mod && event.key == Key.Z && event.isShiftPressed -> { state.redo(); true }
+                    mod && event.key == Key.Z -> { state.undo(); true }
+                    mod && event.key == Key.Y -> { state.redo(); true }
+                    event.key == Key.Backspace -> { state.deleteBackward(); true }
+                    event.key == Key.Delete -> { state.deleteForward(); true }
+                    event.key == Key.Enter || event.key == Key.NumPadEnter -> { state.insertText("\n"); true }
+                    event.key == Key.Tab -> { state.insertText("    "); true }
+                    event.key == Key.DirectionLeft -> { state.moveCursorTo(state.cursor.line, state.cursor.col - 1, event.isShiftPressed); true }
+                    event.key == Key.DirectionRight -> { state.moveCursorTo(state.cursor.line, state.cursor.col + 1, event.isShiftPressed); true }
+                    event.key == Key.DirectionUp -> { state.moveCursorTo(state.cursor.line - 1, state.cursor.col, event.isShiftPressed); true }
+                    event.key == Key.DirectionDown -> { state.moveCursorTo(state.cursor.line + 1, state.cursor.col, event.isShiftPressed); true }
+                    event.key == Key.MoveHome -> { state.moveCursorTo(state.cursor.line, 0, event.isShiftPressed); true }
+                    event.key == Key.MoveEnd -> { state.moveCursorTo(state.cursor.line, Int.MAX_VALUE / 2, event.isShiftPressed); true }
+                    else -> {
+                        val cp = event.utf16CodePoint
+                        if (!mod && cp >= 32 && cp != 127) { state.insertText(cp.toChar().toString()); true } else false
+                    }
+                }
+                if (handled) bump()
+                handled
+            }
+            .pointerInput(model, editable) {
+                val charWidth = measurer.measure("M", style).size.width.toFloat().coerceAtLeast(1f)
+                fun posAt(offset: Offset): Pair<Int, Int>? {
+                    val row = (offset.y / (lineHeight * density)).toInt()
+                    val line = model.lines.getOrNull(row) ?: return null
+                    val col = ((offset.x - 64f * density) / charWidth).toInt().coerceIn(0, line.text.length)
+                    return line.index to col
+                }
+                detectTapGestures { offset ->
+                    focusRequester.requestFocus()
+                    val row = (offset.y / (lineHeight * density)).toInt()
+                    val line = model.lines.getOrNull(row)
+                    if (line != null && line.foldable && offset.x < 56f * density) state.toggleFold(line.index)
+                    else posAt(offset)?.let { (l, c) -> state.moveCursorTo(l, c) }
+                    bump()
+                }
+            }
+            .pointerInput(model, editable) {
+                val charWidth = measurer.measure("M", style).size.width.toFloat().coerceAtLeast(1f)
+                fun posAt(offset: Offset): Pair<Int, Int>? {
+                    val row = (offset.y / (lineHeight * density)).toInt()
+                    val line = model.lines.getOrNull(row) ?: return null
+                    val col = ((offset.x - 64f * density) / charWidth).toInt().coerceIn(0, line.text.length)
+                    return line.index to col
+                }
+                detectDragGestures(
+                    onDragStart = { offset -> focusRequester.requestFocus(); posAt(offset)?.let { (l, c) -> state.moveCursorTo(l, c) }; bump() },
+                    onDrag = { change, _ -> posAt(change.position)?.let { (l, c) -> state.moveCursorTo(l, c, extendSelection = true) }; bump() },
+                )
+            }
+    ) {
         drawRect(theme.background)
+        val charWidth = measurer.measure("M", style).size.width.toFloat().coerceAtLeast(1f)
         model.lines.forEachIndexed { row, line ->
             val y = row * lineHeight * density
             if (y > size.height) return@forEachIndexed
+            val sel = state.selection
+            if (sel != null && line.index in minOf(sel.startLine, sel.endLine)..maxOf(sel.startLine, sel.endLine)) {
+                val from = if (line.index == minOf(sel.startLine, sel.endLine)) (if (sel.startLine <= sel.endLine) sel.startCol else sel.endCol) else 0
+                val to = if (line.index == maxOf(sel.startLine, sel.endLine)) (if (sel.startLine <= sel.endLine) sel.endCol else sel.startCol) else line.text.length
+                drawRect(theme.selection, topLeft = Offset(64f * density + from * charWidth, y), size = Size((to - from).coerceAtLeast(0) * charWidth, lineHeight * density))
+            }
             val num = measurer.measure((line.index + 1).toString(), style.copy(color = theme.gutter))
             drawText(num, topLeft = Offset(4f, y))
             if (line.foldable) drawText(measurer.measure(if (line.folded) ">" else "v", style.copy(color = theme.gutter)), topLeft = Offset(40f * density, y))
@@ -51,6 +159,10 @@ public fun SweetEditorView(state: SweetEditorState, modifier: Modifier = Modifie
                 if (sub.isEmpty()) continue
                 val before = measurer.measure(line.text.substring(0, span.start), style).size.width
                 drawText(measurer.measure(sub, style.copy(color = theme.color(span.kind))), topLeft = Offset(64f * density + before, y))
+            }
+            if (editable && state.cursor.line == line.index) {
+                val x = 64f * density + state.cursor.col * charWidth
+                drawLine(theme.cursor, Offset(x, y), Offset(x, y + lineHeight * density), strokeWidth = 2f)
             }
         }
     }
