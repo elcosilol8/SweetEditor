@@ -12,8 +12,10 @@ core: EditorDocument, TokenKind, SyntaxSpan, FoldRange, Selection,
   CoreVisualRun, CoreVisualLine, CoreCursor, CoreSelectionHandle,
   CoreRangeEffect, CoreGuideSegment, CoreGutterIcon, CoreFoldMarker,
   CoreScrollbar, CoreRenderModel, decodeCoreRenderModel,
-  encodeBatchLineSpans, encodeFoldRegions
-compose: SweetEditorTheme, SweetEditorView, DefaultCompletionPopup
+  encodeBatchLineSpans, encodeFoldRegions,
+  SearchOptions, SearchResult, ReplaceResult, SearchSession, searchSession
+compose: SweetEditorTheme, SweetEditorView, DefaultCompletionPopup,
+  CompletionPopup, SweetEditorSearchBar
 native: NativeLoadResult, SweetEditorNative, NativeDocumentBridge,
   UnavailableNativeBridge, nativeBridge, NativeTextMeasurer,
   NativeEditorSession, createNativeEditorSession, preloadSweetEditorCore

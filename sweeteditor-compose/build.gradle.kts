@@ -8,7 +8,7 @@ kotlin {
     js(IR) { browser(); nodejs() }
     wasmJs { browser(); nodejs() }
     sourceSets {
-        commonMain { dependencies { api(project(":sweeteditor-core")); api(project(":sweeteditor-native")); implementation(libs.compose.ui); implementation(libs.compose.foundation) } }
+        commonMain { dependencies { api(project(":sweeteditor-core")); api(project(":sweeteditor-native")); implementation(libs.compose.ui); implementation(libs.compose.foundation); implementation(libs.compose.material3) } }
         commonTest { dependencies { implementation(kotlin("test")) } }
         jvmTest { dependencies { implementation(libs.compose.desktop) } }
     }

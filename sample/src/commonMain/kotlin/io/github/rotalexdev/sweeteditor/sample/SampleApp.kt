@@ -1,29 +1,48 @@
 package io.github.rotalexdev.sweeteditor.sample
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.rotalexdev.sweeteditor.compose.SweetEditorTheme
 import io.github.rotalexdev.sweeteditor.compose.SweetEditorView
+import io.github.rotalexdev.sweeteditor.core.CodeLens
+import io.github.rotalexdev.sweeteditor.core.CompletionContext
+import io.github.rotalexdev.sweeteditor.core.CompletionItem
+import io.github.rotalexdev.sweeteditor.core.CompletionKind
+import io.github.rotalexdev.sweeteditor.core.CompletionProvider
 import io.github.rotalexdev.sweeteditor.core.Diagnostic
 import io.github.rotalexdev.sweeteditor.core.DiagnosticSeverity
 import io.github.rotalexdev.sweeteditor.core.EditorDecorations
 import io.github.rotalexdev.sweeteditor.core.EditorDocument
+import io.github.rotalexdev.sweeteditor.core.EditorLink
 import io.github.rotalexdev.sweeteditor.core.GhostText
 import io.github.rotalexdev.sweeteditor.core.InlayHint
 import io.github.rotalexdev.sweeteditor.core.SweetEditorState
-import io.github.rotalexdev.sweeteditor.core.WordCompletionProvider
 
 private val sampleCode = """
     package demo
 
+    // SweetEditor sample: type "pr" or "fu" for completion
     fun greet(name: String): String {
         val message = "Hello, " + name
         println(message)
@@ -37,33 +56,173 @@ private val sampleCode = """
 """.trimIndent()
 
 /**
+ * Example host completion provider: keywords, a function and a snippet.
+ * Returning nothing for an empty prefix keeps the popup closed until
+ * the user actually types (or a trigger char arrives).
+ */
+private object SampleCompletionProvider : CompletionProvider {
+    override val enabled: Boolean = true
+    override val triggerChars: Set<Char> = setOf('.')
+
+    private val items = listOf(
+        CompletionItem("println", detail = "(Any?) -> Unit", kind = CompletionKind.FUNCTION),
+        CompletionItem("private", kind = CompletionKind.KEYWORD),
+        CompletionItem("package", kind = CompletionKind.KEYWORD),
+        CompletionItem("public", kind = CompletionKind.KEYWORD),
+        CompletionItem("val", kind = CompletionKind.KEYWORD),
+        CompletionItem("var", kind = CompletionKind.KEYWORD),
+        CompletionItem(
+            label = "fun",
+            insertText = "fun ${'$'}{1:name}() {\n    ${'$'}0\n}",
+            detail = "function snippet",
+            kind = CompletionKind.SNIPPET,
+            snippet = true,
+        ),
+        CompletionItem("String", kind = CompletionKind.CLASS),
+        CompletionItem("length", detail = "Int", kind = CompletionKind.PROPERTY),
+    )
+
+    override fun complete(context: CompletionContext): List<CompletionItem> {
+        if (context.prefix.isEmpty() && context.triggerChar == null) return emptyList()
+        return items.filter { it.label.startsWith(context.prefix, ignoreCase = true) }
+    }
+}
+
+private val darkTheme = SweetEditorTheme()
+
+private val lightTheme = SweetEditorTheme(
+    background = Color(0xFFF8F9FA),
+    foreground = Color(0xFF0A1128),
+    keyword = Color(0xFF9A6B00),
+    string = Color(0xFF067A5B),
+    number = Color(0xFF0369A1),
+    comment = Color(0xFF5B6770),
+    type = Color(0xFF0369A1),
+    gutter = Color(0xFF5B6770),
+    selection = Color(0x334CC9F0),
+    cursor = Color(0xFF9A6B00),
+)
+
+/**
  * Sample editor used on every target. It exists to prove the public API
  * composes the way a host app would use it: state hoisted by the caller,
- * decorations as immutable values, completion through a provider.
+ * decorations as immutable values, completion through a provider,
+ * search over the snapshot, theme as a plain value.
+ *
+ * Honest limit: today the view only consumes [EditorDecorations.links]
+ * (tap handling). Diagnostics, inlay hints, ghost text and code lens
+ * are set below exactly as a host would set them, but they are not yet
+ * forwarded to the compiled core, so they do not render. Likewise
+ * `state.options` exists but is not applied by the view yet.
+ *
+ * There is no entry point (Activity/main) in this module yet: this
+ * composable is compile-verified on every target, not a runnable app.
+ * Material 3 is not a sample dependency yet, so the chrome uses
+ * Foundation primitives; swap in Material 3 components when the
+ * dependency lands.
  */
 @Composable
 public fun SampleApp(modifier: Modifier = Modifier) {
     val state = remember {
         SweetEditorState(EditorDocument(sampleCode, "kotlin")).apply {
             decorations = EditorDecorations(
-                diagnostics = listOf(Diagnostic(4, 12, 19, DiagnosticSeverity.WARNING, "Prefer string template")),
-                inlayHints = listOf(InlayHint(9, 14, ": String")),
-                ghostText = listOf(GhostText(10, 19, " // suggested")),
+                diagnostics = listOf(
+                    Diagnostic(
+                        line = 4,
+                        start = 18,
+                        end = 34,
+                        severity = DiagnosticSeverity.WARNING,
+                        message = "Prefer a string template",
+                        source = "sample",
+                    ),
+                ),
+                inlayHints = listOf(InlayHint(line = 10, col = 14, text = ": String")),
+                ghostText = listOf(GhostText(line = 11, col = 19, text = " // prints the greeting")),
+                codeLens = listOf(CodeLens(line = 9, title = "Run main", commandId = "sample.run")),
+                links = listOf(
+                    EditorLink(
+                        line = 2,
+                        start = 3,
+                        end = 14,
+                        target = "https://github.com/elcosilol8/SweetEditor",
+                    ),
+                ),
             )
         }
     }
-    Column(modifier.fillMaxSize()) {
-        BasicText(
-            "SweetEditor sample — editable, completion, diagnostics",
-            style = TextStyle(color = Color(0xFFF8F9FA), fontSize = 14.sp),
-            modifier = Modifier.padding(12.dp),
-        )
+    var dark by remember { mutableStateOf(true) }
+    var editable by remember { mutableStateOf(true) }
+    var query by remember { mutableStateOf("println") }
+    var status by remember { mutableStateOf("") }
+    val theme = if (dark) darkTheme else lightTheme
+    // Snapshot search: recomputed when the query changes. Edits made in
+    // the core session sync into state.document but do not recompose
+    // this sample, so the count refreshes on the next query change.
+    val matchCount = remember(query) { state.search(query, ignoreCase = true).size }
+    val labelStyle = TextStyle(color = theme.foreground, fontSize = 14.sp)
+    val chipStyle = TextStyle(color = theme.foreground, fontSize = 13.sp)
+
+    Column(modifier.fillMaxSize().background(theme.background)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicText("SweetEditor sample", style = labelStyle, modifier = Modifier.weight(1f))
+            BasicText(
+                text = if (dark) "Light theme" else "Dark theme",
+                style = chipStyle,
+                modifier = Modifier.background(theme.selection)
+                    .clickable { dark = !dark }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+            BasicText(
+                text = if (editable) "Read-only" else "Editable",
+                style = chipStyle,
+                modifier = Modifier.background(theme.selection)
+                    .clickable { editable = !editable }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicText("Search", style = labelStyle)
+            BasicTextField(
+                value = query,
+                onValueChange = { query = it },
+                textStyle = TextStyle(
+                    color = theme.foreground,
+                    fontSize = 14.sp,
+                    fontFamily = FontFamily.Monospace,
+                ),
+                cursorBrush = SolidColor(theme.cursor),
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+                    .background(theme.selection)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            )
+            BasicText(
+                text = if (query.isEmpty()) "" else "$matchCount match(es)",
+                style = labelStyle,
+            )
+        }
         SweetEditorView(
             state = state,
-            modifier = Modifier.fillMaxSize(),
-            editable = true,
-            completionProvider = WordCompletionProvider(listOf("println", "private", "package", "public")),
-            onLinkClick = { /* host opens link.target */ },
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            theme = theme,
+            editable = editable,
+            completionProvider = SampleCompletionProvider,
+            onLinkClick = { link -> status = "Link: ${link.target}" },
         )
+        if (status.isNotEmpty()) {
+            BasicText(
+                text = status,
+                style = TextStyle(color = theme.gutter, fontSize = 13.sp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        }
     }
 }

@@ -20,3 +20,18 @@
   (Android/JVM), iOS cinterop static library, JS/Wasm via the
   Emscripten-compiled C ABI module.
 - All KMP targets in CI: Android, JVM, iOS arm64+simulator, JS, Wasm.
+- Sample: `SampleApp` now demonstrates a custom completion provider
+  (keywords/function/snippet, closed on empty prefix), snapshot search
+  with match count, light/dark `SweetEditorTheme` toggle, read-only
+  toggle and link clicks, with corrected decoration coordinates.
+  Still no entry point: compile-verified composable, not a runnable app.
+- Docs: `docs/API.md` rewritten against the real public surface
+  (decorations, completion, search, options, theme, both measurer
+  seams, native session).
+- Known limits, stated plainly: the view forwards only
+  `EditorDecorations.links` today — diagnostics, inlay hints, ghost
+  text, code lens, diff, gutter icons and layer spans do not render
+  yet, and `EditorOptions` (except `bracketMatching`) is not applied
+  to the core session. Search has no highlighting/replace in the view.
+  Syntax/fold inputs are the built-in providers, not host-configurable
+  on the view. No Material 3 theme integration yet.

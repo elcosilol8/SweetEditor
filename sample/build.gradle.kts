@@ -11,7 +11,7 @@ kotlin {
         commonMain { dependencies {
             implementation(project(":sweeteditor-compose"))
             implementation(project(":sweeteditor-native"))
-            implementation(libs.compose.ui); implementation(libs.compose.foundation)
+            implementation(libs.compose.ui); implementation(libs.compose.foundation); implementation(libs.compose.material3)
         } }
         commonTest { dependencies { implementation(kotlin("test")) } }
     }
