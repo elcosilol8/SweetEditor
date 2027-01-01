@@ -28,10 +28,22 @@
 - Docs: `docs/API.md` rewritten against the real public surface
   (decorations, completion, search, options, theme, both measurer
   seams, native session).
-- Known limits, stated plainly: the view forwards only
-  `EditorDecorations.links` today — diagnostics, inlay hints, ghost
-  text, code lens, diff, gutter icons and layer spans do not render
-  yet, and `EditorOptions` (except `bracketMatching`) is not applied
-  to the core session. Search has no highlighting/replace in the view.
-  Syntax/fold inputs are the built-in providers, not host-configurable
-  on the view. No Material 3 theme integration yet.
+- Decorations and options reach the core session on every target
+  (JNI, iOS cinterop, JS/Wasm ccall): `applyDecorations` forwards
+  layer spans, diagnostics, inlay hints, ghost text, code lens,
+  links and gutter icons (empty families cleared, wholesale
+  replace), `applyOptions` applies the live option setters plus
+  scrollbar config, and create-time option fields are encoded into
+  `create_editor`. The view also sends theme render colors.
+- Completion popup wired: the Material 3 `CompletionPopup` is the
+  view's default slot with keyboard selection (Up/Down, Enter/Tab,
+  Escape); slot signature is now `(items, selectedIndex, onPick)`.
+- Search wired: Ctrl/Cmd+F opens the Material 3
+  `SweetEditorSearchBar` over the core's own search (highlighting,
+  navigation, replace/replace-all through the session), with
+  `CoreSearchState` decoding on the session API.
+- Known limits, stated plainly: `EditorDecorations.diff` is not
+  forwarded (core diff needs removed-line text), and `lineNumbers`,
+  `indentGuides`, `bracketMatching` have no core setter. Syntax/fold
+  inputs are the built-in providers, not host-configurable on the
+  view. No Material 3 theme integration yet.

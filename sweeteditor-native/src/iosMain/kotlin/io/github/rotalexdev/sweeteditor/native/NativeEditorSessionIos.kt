@@ -3,6 +3,40 @@
 package io.github.rotalexdev.sweeteditor.native
 
 import io.github.rotalexdev.sweeteditor.core.CoreRenderModel
+import io.github.rotalexdev.sweeteditor.core.EditorOptions
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_clear_all_decorations
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_clear_codelens
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_clear_diagnostics
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_clear_gutter_icons
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_clear_highlights_layer
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_clear_inlay_hints
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_clear_links
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_clear_phantom_texts
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_clear_search
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_find_next_search_match
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_find_previous_search_match
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_get_search_state
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_replace_all_search_matches
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_replace_current_search_match
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_search
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_auto_indent_mode
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_batch_line_codelens
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_batch_line_diagnostics
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_batch_line_gutter_icons
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_batch_line_inlay_hints
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_batch_line_links
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_batch_line_phantom_texts
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_editor_render_colors
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_fold_arrow_mode
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_gutter_sticky
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_gutter_visible
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_insert_spaces
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_max_gutter_icons
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_render_line_breaks
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_render_whitespace
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_scrollbar_config
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_tab_size
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_wrap_mode
 import io.github.rotalexdev.sweeteditor.native.cinterop.create_document_from_utf16
 import io.github.rotalexdev.sweeteditor.native.cinterop.create_editor
 import io.github.rotalexdev.sweeteditor.native.cinterop.editor_backspace
@@ -289,6 +323,135 @@ internal class IosNativeEditorSession(
         action { out -> editor_toggle_fold(editor, line.coerceAtLeast(0).toULong(), out.reinterpret()) }
     }
 
+
+    override fun setDecorationBatch(kind: DecorationBatchKind, payload: ByteArray?) {
+        if (payload == null) {
+            when (kind) {
+                DecorationBatchKind.INLAY_HINTS ->
+                    action { out -> editor_clear_inlay_hints(editor, out.reinterpret()) }
+                DecorationBatchKind.PHANTOM_TEXTS ->
+                    action { out -> editor_clear_phantom_texts(editor, out.reinterpret()) }
+                DecorationBatchKind.GUTTER_ICONS ->
+                    action { out -> editor_clear_gutter_icons(editor, out.reinterpret()) }
+                DecorationBatchKind.CODE_LENS ->
+                    action { out -> editor_clear_codelens(editor, out.reinterpret()) }
+                DecorationBatchKind.LINKS ->
+                    action { out -> editor_clear_links(editor, out.reinterpret()) }
+                DecorationBatchKind.DIAGNOSTICS ->
+                    action { out -> editor_clear_diagnostics(editor, out.reinterpret()) }
+                DecorationBatchKind.SPANS_SYNTAX ->
+                    action { out -> editor_clear_highlights_layer(editor, 0u, out.reinterpret()) }
+                DecorationBatchKind.SPANS_SEMANTIC ->
+                    action { out -> editor_clear_highlights_layer(editor, 1u, out.reinterpret()) }
+                DecorationBatchKind.SPANS_OVERLAY ->
+                    action { out -> editor_clear_highlights_layer(editor, 2u, out.reinterpret()) }
+            }
+            return
+        }
+        withPayload(payload) { data, size, out ->
+            when (kind) {
+                DecorationBatchKind.INLAY_HINTS ->
+                    editor_set_batch_line_inlay_hints(editor, data, size, out.reinterpret())
+                DecorationBatchKind.PHANTOM_TEXTS ->
+                    editor_set_batch_line_phantom_texts(editor, data, size, out.reinterpret())
+                DecorationBatchKind.GUTTER_ICONS ->
+                    editor_set_batch_line_gutter_icons(editor, data, size, out.reinterpret())
+                DecorationBatchKind.CODE_LENS ->
+                    editor_set_batch_line_codelens(editor, data, size, out.reinterpret())
+                DecorationBatchKind.LINKS ->
+                    editor_set_batch_line_links(editor, data, size, out.reinterpret())
+                DecorationBatchKind.DIAGNOSTICS ->
+                    editor_set_batch_line_diagnostics(editor, data, size, out.reinterpret())
+                DecorationBatchKind.SPANS_SYNTAX,
+                DecorationBatchKind.SPANS_SEMANTIC,
+                DecorationBatchKind.SPANS_OVERLAY ->
+                    editor_set_batch_line_spans(editor, data, size, out.reinterpret())
+            }
+        }
+    }
+
+    override fun setMaxGutterIcons(count: Int) {
+        action { out ->
+            editor_set_max_gutter_icons(editor, count.coerceAtLeast(0).toUInt(), out.reinterpret())
+        }
+    }
+
+    override fun clearAllDecorations() {
+        action { out -> editor_clear_all_decorations(editor, out.reinterpret()) }
+    }
+
+    override fun setEditorOption(kind: EditorOptionKind, value: Int) {
+        action { out ->
+            when (kind) {
+                EditorOptionKind.WRAP_MODE -> editor_set_wrap_mode(editor, value, out.reinterpret())
+                EditorOptionKind.TAB_SIZE -> editor_set_tab_size(editor, value, out.reinterpret())
+                EditorOptionKind.FOLD_ARROW_MODE ->
+                    editor_set_fold_arrow_mode(editor, value, out.reinterpret())
+                EditorOptionKind.RENDER_WHITESPACE ->
+                    editor_set_render_whitespace(editor, value, out.reinterpret())
+                EditorOptionKind.RENDER_LINE_BREAKS ->
+                    editor_set_render_line_breaks(editor, value, out.reinterpret())
+                EditorOptionKind.GUTTER_STICKY ->
+                    editor_set_gutter_sticky(editor, value, out.reinterpret())
+                EditorOptionKind.GUTTER_VISIBLE ->
+                    editor_set_gutter_visible(editor, value, out.reinterpret())
+                EditorOptionKind.AUTO_INDENT ->
+                    editor_set_auto_indent_mode(editor, value, out.reinterpret())
+                EditorOptionKind.INSERT_SPACES ->
+                    editor_set_insert_spaces(editor, value, out.reinterpret())
+            }
+        }
+    }
+
+    override fun setScrollbarConfig(payload: ByteArray) {
+        withPayload(payload) { data, size, out ->
+            editor_set_scrollbar_config(editor, data, size, out.reinterpret())
+        }
+    }
+
+    override fun setRenderColors(payload: ByteArray) {
+        withPayload(payload) { data, size, out ->
+            editor_set_editor_render_colors(editor, data, size, out.reinterpret())
+        }
+    }
+
+    override fun searchAction(kind: SearchActionKind, payload: ByteArray?) {
+        when (kind) {
+            SearchActionKind.SEARCH -> withPayload(payload ?: ByteArray(0)) { data, size, out ->
+                editor_search(editor, data, size, out.reinterpret())
+            }
+            SearchActionKind.FIND_NEXT ->
+                action { out -> editor_find_next_search_match(editor, out.reinterpret()) }
+            SearchActionKind.FIND_PREVIOUS ->
+                action { out -> editor_find_previous_search_match(editor, out.reinterpret()) }
+            SearchActionKind.REPLACE_CURRENT ->
+                withPayload(payload ?: ByteArray(0)) { data, size, out ->
+                    editor_replace_current_search_match(editor, data, size, out.reinterpret())
+                }
+            SearchActionKind.REPLACE_ALL ->
+                withPayload(payload ?: ByteArray(0)) { data, size, out ->
+                    editor_replace_all_search_matches(editor, data, size, out.reinterpret())
+                }
+            SearchActionKind.CLEAR ->
+                action { out -> editor_clear_search(editor, out.reinterpret()) }
+        }
+    }
+
+    override fun searchStatePayload(): ByteArray? {
+        if (closed) return null
+        return withActive {
+            memScoped {
+                val outSize = alloc<ULongVar>()
+                val payload = editor_get_search_state(editor, outSize.ptr.reinterpret())
+                    ?: return@memScoped null
+                val size = outSize.value.toInt()
+                val copy = ByteArray(size) { index -> payload[index].toByte() }
+                free_binary_data(payload.toLong())
+                copy
+            }
+        }
+    }
+
     private inline fun withPayload(
         payload: ByteArray,
         call: (CPointer<UByteVar>?, ULong, CPointer<ULongVar>) -> CPointer<UByteVar>?,
@@ -348,6 +511,7 @@ internal class IosNativeEditorSession(
 public actual fun createNativeEditorSession(
     initialText: String,
     measurer: NativeTextMeasurer,
+    options: EditorOptions,
 ): NativeEditorSession? {
     val document = cinteropCreateDocument(initialText)
     check(document != 0L) {
@@ -393,15 +557,15 @@ public actual fun createNativeEditorSession(
         }
     }
 
-    val options = encodeDefaultEditorOptions()
+    val optionsPayload = encodeEditorOptions(options)
     val previous = activeMeasurerRef
     activeMeasurerRef = measurerRef
     val editor = try {
-        options.usePinned { pinned ->
+        optionsPayload.usePinned { pinned ->
             create_editor(
                 measurerStruct.readValue(),
                 pinned.addressOf(0).reinterpret<UByteVar>(),
-                options.size.toULong(),
+                optionsPayload.size.toULong(),
             )
         }
     } finally {

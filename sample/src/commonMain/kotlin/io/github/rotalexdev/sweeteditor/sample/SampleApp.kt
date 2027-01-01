@@ -109,11 +109,10 @@ private val lightTheme = SweetEditorTheme(
  * decorations as immutable values, completion through a provider,
  * search over the snapshot, theme as a plain value.
  *
- * Honest limit: today the view only consumes [EditorDecorations.links]
- * (tap handling). Diagnostics, inlay hints, ghost text and code lens
- * are set below exactly as a host would set them, but they are not yet
- * forwarded to the compiled core, so they do not render. Likewise
- * `state.options` exists but is not applied by the view yet.
+ * Decorations set below (diagnostics, inlay hints, ghost text, code
+ * lens, links) are forwarded to the compiled core by the view and
+ * render through its render model; `state.options` is applied too.
+ * Ctrl/Cmd+F opens the core-backed find/replace bar.
  *
  * There is no entry point (Activity/main) in this module yet: this
  * composable is compile-verified on every target, not a runnable app.

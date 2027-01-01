@@ -1,6 +1,16 @@
 package io.github.rotalexdev.sweeteditor.native
 
+import io.github.rotalexdev.sweeteditor.core.CodeLens
+import io.github.rotalexdev.sweeteditor.core.Diagnostic
+import io.github.rotalexdev.sweeteditor.core.DiagnosticSeverity
+import io.github.rotalexdev.sweeteditor.core.EditorDecorations
+import io.github.rotalexdev.sweeteditor.core.EditorLink
+import io.github.rotalexdev.sweeteditor.core.EditorOptions
 import io.github.rotalexdev.sweeteditor.core.FoldRange
+import io.github.rotalexdev.sweeteditor.core.GhostText
+import io.github.rotalexdev.sweeteditor.core.GutterIcon
+import io.github.rotalexdev.sweeteditor.core.InlayHint
+import io.github.rotalexdev.sweeteditor.core.WrapMode
 import io.github.rotalexdev.sweeteditor.core.SyntaxSpan
 import io.github.rotalexdev.sweeteditor.core.TokenKind
 import io.github.rotalexdev.sweeteditor.core.encodeBatchLineSpans
@@ -70,5 +80,68 @@ class NativeEditorSessionTest {
         assertNull(session.selection)
         assertNull(session.renderModel())
         session.insertText("ignored")
+    }
+
+    @Test
+    fun decorationsOptionsAndSearchReachNativeCore() {
+        val load = SweetEditorNative.load()
+        val session = try {
+            createNativeEditorSession(
+                "val x = 1\nval y = 2",
+                FakeMeasurer(),
+                EditorOptions(tabSize = 2, wrapMode = WrapMode.WORD_BREAK),
+            )
+        } catch (e: IllegalStateException) {
+            assertTrue(!load.available, "session threw but load reported available: ${load.detail}")
+            return
+        }
+        assertNotNull(session)
+        session.use { s ->
+            s.setViewport(800, 600)
+            s.applyOptions(EditorOptions(tabSize = 2, wrapMode = WrapMode.WORD_BREAK))
+            s.applyDecorations(
+                EditorDecorations(
+                    diagnostics = listOf(
+                        Diagnostic(0, 4, 5, DiagnosticSeverity.WARNING, "unused"),
+                    ),
+                    inlayHints = listOf(InlayHint(0, 5, ": Int")),
+                    ghostText = listOf(GhostText(1, 9, " // done")),
+                    codeLens = listOf(CodeLens(0, "2 references", "refs")),
+                    links = listOf(EditorLink(0, 0, 3, "https://example.com")),
+                    gutterIcons = listOf(GutterIcon(0, 7), GutterIcon(0, 8)),
+                ),
+            )
+            val model = assertNotNull(s.renderModel())
+            assertTrue(
+                model.lines.flatMap { it.runs }.any { it.text.contains(": Int") },
+                "inlay hint must render through the core: ${model.lines}",
+            )
+            assertEquals(2, model.maxGutterIcons)
+
+            // Wholesale replace with empty clears families instead of
+            // leaving stale decorations behind.
+            s.applyDecorations(EditorDecorations.Empty)
+            val cleared = assertNotNull(s.renderModel())
+            assertTrue(
+                cleared.lines.flatMap { it.runs }.none { it.text.contains(": Int") },
+                "cleared inlay hint must not render",
+            )
+
+            s.search("val")
+            val found = assertNotNull(s.searchState(), "search state must decode")
+            assertEquals("val", found.pattern)
+            assertEquals(2, found.matchCount)
+            s.findNextSearchMatch()
+            val next = assertNotNull(s.searchState())
+            assertTrue(next.currentIndex in 0 until 2, "current index: ${next.currentIndex}")
+            s.replaceAllSearchMatches("var")
+            assertEquals("var x = 1\nvar y = 2", s.text)
+            s.clearSearch()
+            val clearedSearch = s.searchState()
+            assertTrue(
+                clearedSearch == null || clearedSearch.matchCount == 0,
+                "clearSearch must drop matches: $clearedSearch",
+            )
+        }
     }
 }

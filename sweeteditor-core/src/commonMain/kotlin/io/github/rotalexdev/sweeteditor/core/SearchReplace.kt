@@ -199,7 +199,10 @@ public class SearchSession internal constructor(
         ): SearchResult {
             val regex = try {
                 compile(query, options)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                // Throwable, not Exception: on JS/Wasm an invalid
+                // pattern surfaces as a JS SyntaxError, which is not a
+                // Kotlin Exception subclass.
                 return SearchResult.InvalidPattern(query, e.message)
             }
             val raw = findRawMatches(document.text, query, options, regex)
@@ -273,7 +276,7 @@ private fun findRawMatches(
                 // must not fail the search; it simply never expands.
                 val group = try {
                     match.groups[name]
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     return@mapNotNull null
                 }
                 name to group?.value

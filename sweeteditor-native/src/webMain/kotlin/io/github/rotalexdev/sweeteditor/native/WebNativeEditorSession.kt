@@ -1,6 +1,7 @@
 package io.github.rotalexdev.sweeteditor.native
 
 import io.github.rotalexdev.sweeteditor.core.CoreRenderModel
+import io.github.rotalexdev.sweeteditor.core.EditorOptions
 
 /**
  * JS/Wasm actuals over the compiled MIT core (Emscripten C ABI module).
@@ -91,6 +92,7 @@ private object WebNativeDocumentBridge : NativeDocumentBridge {
 public actual fun createNativeEditorSession(
     initialText: String,
     measurer: NativeTextMeasurer,
+    options: EditorOptions,
 ): NativeEditorSession? {
     val module = requireCoreModule()
     val callbacks = module.registerMeasurer(measurer)
@@ -103,7 +105,7 @@ public actual fun createNativeEditorSession(
         // table entries themselves live until free_editor (see close()).
         val measurerPtr = module.malloc(16)
         check(measurerPtr != 0) { "SweetEditor core _malloc failed for text_measurer_t" }
-        val options = encodeDefaultEditorOptions()
+        val options = encodeEditorOptions(options)
         val optionsPtr = module.writeBytes(options)
         try {
             for (i in callbacks.indices) module.setI32(measurerPtr + i * 4, callbacks[i])
@@ -292,6 +294,104 @@ internal class WebNativeEditorSession(
 
     override fun toggleFold(line: Int) {
         payload("editor_toggle_fold", CoreArg.Num(line))
+    }
+
+
+    override fun setDecorationBatch(kind: DecorationBatchKind, payload: ByteArray?) {
+        if (editor == 0) return
+        if (payload == null) {
+            when (kind) {
+                DecorationBatchKind.INLAY_HINTS -> payload("editor_clear_inlay_hints")
+                DecorationBatchKind.PHANTOM_TEXTS -> payload("editor_clear_phantom_texts")
+                DecorationBatchKind.GUTTER_ICONS -> payload("editor_clear_gutter_icons")
+                DecorationBatchKind.CODE_LENS -> payload("editor_clear_codelens")
+                DecorationBatchKind.LINKS -> payload("editor_clear_links")
+                DecorationBatchKind.DIAGNOSTICS -> payload("editor_clear_diagnostics")
+                DecorationBatchKind.SPANS_SYNTAX ->
+                    payload("editor_clear_highlights_layer", CoreArg.Num(0))
+                DecorationBatchKind.SPANS_SEMANTIC ->
+                    payload("editor_clear_highlights_layer", CoreArg.Num(1))
+                DecorationBatchKind.SPANS_OVERLAY ->
+                    payload("editor_clear_highlights_layer", CoreArg.Num(2))
+            }
+            return
+        }
+        module.callPayloadBytes(
+            when (kind) {
+                DecorationBatchKind.INLAY_HINTS -> "editor_set_batch_line_inlay_hints"
+                DecorationBatchKind.PHANTOM_TEXTS -> "editor_set_batch_line_phantom_texts"
+                DecorationBatchKind.GUTTER_ICONS -> "editor_set_batch_line_gutter_icons"
+                DecorationBatchKind.CODE_LENS -> "editor_set_batch_line_codelens"
+                DecorationBatchKind.LINKS -> "editor_set_batch_line_links"
+                DecorationBatchKind.DIAGNOSTICS -> "editor_set_batch_line_diagnostics"
+                DecorationBatchKind.SPANS_SYNTAX,
+                DecorationBatchKind.SPANS_SEMANTIC,
+                DecorationBatchKind.SPANS_OVERLAY -> "editor_set_batch_line_spans"
+            },
+            editor,
+            payload,
+        )
+    }
+
+    override fun setMaxGutterIcons(count: Int) {
+        payload("editor_set_max_gutter_icons", CoreArg.Num(count.coerceAtLeast(0)))
+    }
+
+    override fun clearAllDecorations() {
+        payload("editor_clear_all_decorations")
+    }
+
+    override fun setEditorOption(kind: EditorOptionKind, value: Int) {
+        payload(
+            when (kind) {
+                EditorOptionKind.WRAP_MODE -> "editor_set_wrap_mode"
+                EditorOptionKind.TAB_SIZE -> "editor_set_tab_size"
+                EditorOptionKind.FOLD_ARROW_MODE -> "editor_set_fold_arrow_mode"
+                EditorOptionKind.RENDER_WHITESPACE -> "editor_set_render_whitespace"
+                EditorOptionKind.RENDER_LINE_BREAKS -> "editor_set_render_line_breaks"
+                EditorOptionKind.GUTTER_STICKY -> "editor_set_gutter_sticky"
+                EditorOptionKind.GUTTER_VISIBLE -> "editor_set_gutter_visible"
+                EditorOptionKind.AUTO_INDENT -> "editor_set_auto_indent_mode"
+                EditorOptionKind.INSERT_SPACES -> "editor_set_insert_spaces"
+            },
+            CoreArg.Num(value),
+        )
+    }
+
+    override fun setScrollbarConfig(payload: ByteArray) {
+        if (editor != 0) module.callPayloadBytes("editor_set_scrollbar_config", editor, payload)
+    }
+
+    override fun setRenderColors(payload: ByteArray) {
+        if (editor != 0) {
+            module.callPayloadBytes("editor_set_editor_render_colors", editor, payload)
+        }
+    }
+
+    override fun searchAction(kind: SearchActionKind, payload: ByteArray?) {
+        if (editor == 0) return
+        when (kind) {
+            SearchActionKind.SEARCH ->
+                module.callPayloadBytes("editor_search", editor, payload ?: ByteArray(0))
+            SearchActionKind.FIND_NEXT -> payload("editor_find_next_search_match")
+            SearchActionKind.FIND_PREVIOUS -> payload("editor_find_previous_search_match")
+            SearchActionKind.REPLACE_CURRENT -> module.callPayloadBytes(
+                "editor_replace_current_search_match",
+                editor,
+                payload ?: ByteArray(0),
+            )
+            SearchActionKind.REPLACE_ALL -> module.callPayloadBytes(
+                "editor_replace_all_search_matches",
+                editor,
+                payload ?: ByteArray(0),
+            )
+            SearchActionKind.CLEAR -> payload("editor_clear_search")
+        }
+    }
+
+    override fun searchStatePayload(): ByteArray? {
+        if (editor == 0) return null
+        return module.callPayload("editor_get_search_state", CoreArg.Num(editor))
     }
 
     override fun renderModel(): CoreRenderModel? {

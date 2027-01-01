@@ -201,4 +201,108 @@ class CoreProtocolTest {
         assertContentEquals(expected, encoded)
         assertContentEquals(Bytes().i32(0).build(), encodeFoldRegions(emptyList(), emptySet()))
     }
+
+    @Test
+    fun encodesDecorationBatchesGroupedByLine() {
+        assertContentEquals(
+            Bytes().i32(1) // entries
+                .i32(0).i32(1) // line 0, one diagnostic
+                .i32(4).i32(1).i32(1) // column, length, WARNING
+                .build(),
+            encodeBatchDiagnostics(
+                listOf(Diagnostic(0, 4, 5, DiagnosticSeverity.WARNING, "unused")),
+            ),
+        )
+        assertContentEquals(
+            Bytes().i32(1).i32(2).i32(1)
+                .i32(0).i32(5).i32(0).str(": Int") // TEXT, column, int_value, text
+                .build(),
+            encodeBatchInlayHints(listOf(InlayHint(2, 5, ": Int"))),
+        )
+        assertContentEquals(
+            Bytes().i32(1).i32(0).i32(1).i32(9).str(" // done").build(),
+            encodeBatchGhostText(listOf(GhostText(0, 9, " // done"))),
+        )
+        assertContentEquals(
+            Bytes().i32(1).i32(0).i32(2).i32(7).i32(8).build(),
+            encodeBatchGutterIcons(listOf(GutterIcon(0, 7), GutterIcon(0, 8))),
+        )
+        assertContentEquals(
+            Bytes().i32(1).i32(0).i32(1).i32(0).i32(0).str("2 references").build(),
+            encodeBatchCodeLens(listOf(CodeLens(0, "2 references", "refs"))),
+        )
+        assertContentEquals(
+            Bytes().i32(1).i32(0).i32(1).i32(0).i32(3).str("https://example.com").build(),
+            encodeBatchLinks(listOf(EditorLink(0, 0, 3, "https://example.com"))),
+        )
+        // Layer spans carry their layer ordinal in the header.
+        assertContentEquals(
+            Bytes().i32(1).i32(1).i32(0).i32(1).i32(0).i32(3).i32(42).build(),
+            encodeBatchLayerSpans(listOf(LayerSpan(SpanLayer.SEMANTIC, 0, 0, 3, 42))),
+        )
+        assertFailsWith<IllegalArgumentException> {
+            encodeBatchLayerSpans(
+                listOf(
+                    LayerSpan(SpanLayer.SYNTAX, 0, 0, 1, 1),
+                    LayerSpan(SpanLayer.OVERLAY, 0, 0, 1, 1),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun encodesSearchRequestAndDecodesSearchState() {
+        assertContentEquals(
+            Bytes().str("val")
+                .i32(0).i32(0).i32(0).i32(1) // case, whole word, regex, wrap (bool_i32)
+                .i32(10_000)
+                .build(),
+            encodeSearchRequest("val"),
+        )
+        assertContentEquals(Bytes().str("var").build(), encodeU8StringPayload("var"))
+
+        val stateBytes = Bytes()
+            .i32(2) // READY
+            .str("val")
+            .i32(1).i32(0).i32(0).i32(1).i32(500) // options
+            .i32(7).i32(0) // generation u64
+            .i32(3) // match_count
+            .i32(1) // current_index
+            .bool(true)
+            .i32(2).i32(4).i32(2).i32(7) // current range
+            .str("")
+            .build()
+        val state = decodeCoreSearchState(stateBytes)
+        assertEquals(2, state.status)
+        assertEquals("val", state.pattern)
+        assertTrue(state.caseSensitive)
+        assertFalse(state.wholeWord)
+        assertTrue(state.wrapAround)
+        assertEquals(500, state.maxMatches)
+        assertEquals(7L, state.generation)
+        assertEquals(3, state.matchCount)
+        assertEquals(1, state.currentIndex)
+        assertTrue(state.hasCurrentMatch)
+        assertEquals(2, state.currentStartLine)
+        assertEquals(4, state.currentStartColumn)
+        assertEquals(7, state.currentEndColumn)
+        assertFailsWith<IllegalArgumentException> {
+            decodeCoreSearchState(stateBytes + byteArrayOf(0))
+        }
+    }
+
+    @Test
+    fun encodesScrollbarAndRenderColors() {
+        val scrollbar = encodeScrollbarConfig(visible = false)
+        // f32 thickness/min_thumb/padding, i32 mode NEVER=2, u8 draggable,
+        // i32 track tap, u16 fade delay/duration.
+        assertEquals(4 * 3 + 4 + 1 + 4 + 2 + 2, scrollbar.size)
+        assertEquals(2, scrollbar[12].toInt())
+        assertEquals(1, scrollbar[16].toInt())
+        assertContentEquals(
+            Bytes().i32(1).i32(2).i32(3).i32(4).i32(5)
+                .i32(0).i32(0).i32(0).i32(0).build(),
+            encodeEditorRenderColors(1, 2, 3, 4, 5),
+        )
+    }
 }

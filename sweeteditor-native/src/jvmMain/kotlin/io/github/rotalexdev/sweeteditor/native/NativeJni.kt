@@ -1,6 +1,7 @@
 package io.github.rotalexdev.sweeteditor.native
 
 import io.github.rotalexdev.sweeteditor.core.CoreRenderModel
+import io.github.rotalexdev.sweeteditor.core.EditorOptions
 
 /**
  * JNI declarations for the shim in src/main/cpp/sweeteditor_jni.cpp, which
@@ -14,7 +15,7 @@ internal object NativeJni {
     external fun documentText(handle: Long): String?
     external fun freeDocument(handle: Long)
 
-    external fun createSession(text: String, measurer: NativeTextMeasurer): Long
+    external fun createSession(text: String, measurer: NativeTextMeasurer, options: ByteArray): Long
     external fun sessionText(handle: Long): String?
     external fun sessionCursor(handle: Long): IntArray?
     external fun sessionSelection(handle: Long): IntArray?
@@ -45,6 +46,14 @@ internal object NativeJni {
     )
     external fun sessionSetFoldRegions(handle: Long, payload: ByteArray)
     external fun sessionToggleFold(handle: Long, line: Int)
+    external fun sessionDecorationBatch(handle: Long, kind: Int, payload: ByteArray?)
+    external fun sessionSetMaxGutterIcons(handle: Long, count: Int)
+    external fun sessionClearAllDecorations(handle: Long)
+    external fun sessionSetEditorOption(handle: Long, kind: Int, value: Int)
+    external fun sessionSetScrollbarConfig(handle: Long, payload: ByteArray)
+    external fun sessionSetRenderColors(handle: Long, payload: ByteArray)
+    external fun sessionSearchAction(handle: Long, kind: Int, payload: ByteArray?)
+    external fun sessionSearchState(handle: Long): ByteArray?
     external fun sessionRenderModel(handle: Long): ByteArray?
     external fun freeSession(handle: Long)
 }
@@ -149,6 +158,37 @@ internal class JniNativeEditorSession(private var handle: Long) : NativeEditorSe
         if (handle != 0L) NativeJni.sessionToggleFold(handle, line)
     }
 
+    override fun setDecorationBatch(kind: DecorationBatchKind, payload: ByteArray?) {
+        if (handle != 0L) NativeJni.sessionDecorationBatch(handle, kind.ordinal, payload)
+    }
+
+    override fun setMaxGutterIcons(count: Int) {
+        if (handle != 0L) NativeJni.sessionSetMaxGutterIcons(handle, count.coerceAtLeast(0))
+    }
+
+    override fun clearAllDecorations() {
+        if (handle != 0L) NativeJni.sessionClearAllDecorations(handle)
+    }
+
+    override fun setEditorOption(kind: EditorOptionKind, value: Int) {
+        if (handle != 0L) NativeJni.sessionSetEditorOption(handle, kind.ordinal, value)
+    }
+
+    override fun setScrollbarConfig(payload: ByteArray) {
+        if (handle != 0L) NativeJni.sessionSetScrollbarConfig(handle, payload)
+    }
+
+    override fun setRenderColors(payload: ByteArray) {
+        if (handle != 0L) NativeJni.sessionSetRenderColors(handle, payload)
+    }
+
+    override fun searchAction(kind: SearchActionKind, payload: ByteArray?) {
+        if (handle != 0L) NativeJni.sessionSearchAction(handle, kind.ordinal, payload)
+    }
+
+    override fun searchStatePayload(): ByteArray? =
+        if (handle != 0L) NativeJni.sessionSearchState(handle) else null
+
     override fun renderModel(): CoreRenderModel? =
         if (handle != 0L) decodeRenderModelOrNull(NativeJni.sessionRenderModel(handle)) else null
 
@@ -162,13 +202,14 @@ internal class JniNativeEditorSession(private var handle: Long) : NativeEditorSe
 public actual fun createNativeEditorSession(
     initialText: String,
     measurer: NativeTextMeasurer,
+    options: EditorOptions,
 ): NativeEditorSession? {
     val load = loadNativeLibrary()
     check(load.available) {
         "SweetEditor native library failed to load: ${load.detail}. " +
             "There is no Kotlin fallback engine; fix the native packaging."
     }
-    val handle = NativeJni.createSession(initialText, measurer)
+    val handle = NativeJni.createSession(initialText, measurer, encodeEditorOptions(options))
     check(handle != 0L) {
         "SweetEditor native session creation failed (create_editor/create_document returned null)."
     }

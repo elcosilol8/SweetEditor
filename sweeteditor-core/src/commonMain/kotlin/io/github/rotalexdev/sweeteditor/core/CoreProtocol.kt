@@ -245,6 +245,240 @@ public fun encodeFoldRegions(folds: List<FoldRange>, collapsed: Set<Int>): ByteA
     return writer.toByteArray()
 }
 
+/**
+ * Encodes host [LayerSpan]s for one [SpanLayer] as a
+ * `SetBatchLineSpansPayload`. Style ids are host-registered through the
+ * session's `registerTextStyle`; setting a line replaces that
+ * line+layer's previous spans in the core.
+ */
+public fun encodeBatchLayerSpans(spans: List<LayerSpan>): ByteArray {
+    val layer = spans.firstOrNull()?.layer ?: SpanLayer.SYNTAX
+    require(spans.all { it.layer == layer }) {
+        "encodeBatchLayerSpans takes one layer per payload; group by layer first"
+    }
+    val writer = CoreWriter()
+    writer.i32(layer.ordinal)
+    writer.batchByLine(spans, { it.line }) { span ->
+        require(span.line >= 0 && span.start >= 0 && span.end >= span.start && span.styleId >= 0) {
+            "Invalid layer span: $span"
+        }
+        u32(span.start)
+        u32(span.end - span.start)
+        u32(span.styleId)
+    }
+    return writer.toByteArray()
+}
+
+/** Encodes a `SetBatchLineInlayHintsPayload` (`InlayHint` items). */
+public fun encodeBatchInlayHints(hints: List<InlayHint>): ByteArray {
+    val writer = CoreWriter()
+    writer.batchByLine(hints, { it.line }) { hint ->
+        require(hint.line >= 0 && hint.col >= 0) { "Invalid inlay hint: $hint" }
+        // Core InlayType: 0=TEXT, 1=ICON, 2=COLOR. TYPE/PARAMETER are
+        // both text labels; ICON carries no host icon id in our model,
+        // so it renders its text label with int_value 0.
+        i32(if (hint.kind == InlayKind.ICON) 1 else 0)
+        u32(hint.col)
+        i32(0)
+        string(hint.text)
+    }
+    return writer.toByteArray()
+}
+
+/** Encodes a `SetBatchLinePhantomTextsPayload` from ghost text. */
+public fun encodeBatchGhostText(ghosts: List<GhostText>): ByteArray {
+    val writer = CoreWriter()
+    writer.batchByLine(ghosts, { it.line }) { ghost ->
+        require(ghost.line >= 0 && ghost.col >= 0) { "Invalid ghost text: $ghost" }
+        u32(ghost.col)
+        string(ghost.text)
+    }
+    return writer.toByteArray()
+}
+
+/** Encodes a `SetBatchLineGutterIconsPayload` (`GutterIcon` items). */
+public fun encodeBatchGutterIcons(icons: List<GutterIcon>): ByteArray {
+    val writer = CoreWriter()
+    writer.batchByLine(icons, { it.line }) { icon ->
+        require(icon.line >= 0) { "Invalid gutter icon: $icon" }
+        i32(icon.iconId)
+    }
+    return writer.toByteArray()
+}
+
+/**
+ * Encodes a `SetBatchLineCodeLensPayload`. The core's `command_id` is
+ * an `Int` the platform gets back on click; our [CodeLens.commandId]
+ * is a host string, so distinct ids are mapped to stable indexes in
+ * first-seen order within this payload. Anchor column is 0 (our model
+ * is line-anchored).
+ */
+public fun encodeBatchCodeLens(items: List<CodeLens>): ByteArray {
+    val commandIds = LinkedHashMap<String, Int>()
+    val writer = CoreWriter()
+    writer.batchByLine(items, { it.line }) { item ->
+        require(item.line >= 0) { "Invalid code lens: $item" }
+        i32(0)
+        i32(commandIds.getOrPut(item.commandId) { commandIds.size })
+        string(item.title)
+    }
+    return writer.toByteArray()
+}
+
+/** Encodes a `SetBatchLineLinksPayload` (`LinkSpan` items). */
+public fun encodeBatchLinks(links: List<EditorLink>): ByteArray {
+    val writer = CoreWriter()
+    writer.batchByLine(links, { it.line }) { link ->
+        require(link.line >= 0 && link.start >= 0 && link.end >= link.start) {
+            "Invalid editor link: $link"
+        }
+        u32(link.start)
+        u32(link.end - link.start)
+        string(link.target)
+    }
+    return writer.toByteArray()
+}
+
+/**
+ * Encodes a `SetBatchLineDiagnosticsPayload`. Severity ordinals match
+ * the core's `DiagnosticSeverity` (0=ERROR..3=HINT); message/source
+ * stay host-side because the core decoration carries no text.
+ */
+public fun encodeBatchDiagnostics(diagnostics: List<Diagnostic>): ByteArray {
+    val writer = CoreWriter()
+    writer.batchByLine(diagnostics, { it.line }) { diagnostic ->
+        require(diagnostic.line >= 0 && diagnostic.start >= 0 && diagnostic.end >= diagnostic.start) {
+            "Invalid diagnostic: $diagnostic"
+        }
+        u32(diagnostic.start)
+        u32(diagnostic.end - diagnostic.start)
+        i32(diagnostic.severity.ordinal)
+    }
+    return writer.toByteArray()
+}
+
+/**
+ * Encodes a `ScrollbarConfig` payload with the core's documented
+ * defaults, only switching visibility: mode 0=ALWAYS, 2=NEVER.
+ */
+public fun encodeScrollbarConfig(visible: Boolean): ByteArray {
+    val writer = CoreWriter()
+    writer.f32(12f) // thickness
+    writer.f32(24f) // min_thumb
+    writer.f32(0f) // thumb_hit_padding
+    writer.i32(if (visible) 0 else 2) // mode ALWAYS / NEVER
+    writer.u8(1) // thumb_draggable (bool_u8)
+    writer.i32(0) // track_tap_mode JUMP
+    writer.u16(700) // fade_delay_ms
+    writer.u16(300) // fade_duration_ms
+    return writer.toByteArray()
+}
+
+/**
+ * Encodes an `EditorRenderColors` payload (9 ARGB i32): text, link,
+ * active link, code lens, active code lens, then diff backgrounds
+ * (0 = core default/transparent for the diff slots we do not theme).
+ */
+public fun encodeEditorRenderColors(
+    text: Int,
+    link: Int,
+    activeLink: Int,
+    codeLens: Int,
+    activeCodeLens: Int,
+): ByteArray {
+    val writer = CoreWriter()
+    writer.i32(text)
+    writer.i32(link)
+    writer.i32(activeLink)
+    writer.i32(codeLens)
+    writer.i32(activeCodeLens)
+    repeat(4) { writer.i32(0) }
+    return writer.toByteArray()
+}
+
+/**
+ * Encodes a core `SearchRequest`: `U8String pattern` + `SearchOptions`
+ * (four bool_i32 + u32 max_matches; bool width verified against the
+ * core's generated protocol codec).
+ */
+public fun encodeSearchRequest(
+    pattern: String,
+    caseSensitive: Boolean = false,
+    wholeWord: Boolean = false,
+    useRegex: Boolean = false,
+    wrapAround: Boolean = true,
+    maxMatches: Int = 10_000,
+): ByteArray {
+    require(maxMatches >= 0) { "maxMatches must be non-negative, was $maxMatches" }
+    val writer = CoreWriter()
+    writer.string(pattern)
+    writer.i32(if (caseSensitive) 1 else 0)
+    writer.i32(if (wholeWord) 1 else 0)
+    writer.i32(if (useRegex) 1 else 0)
+    writer.i32(if (wrapAround) 1 else 0)
+    writer.u32(maxMatches)
+    return writer.toByteArray()
+}
+
+/** Encodes a bare `U8String` payload (search replacement text). */
+public fun encodeU8StringPayload(text: String): ByteArray {
+    val writer = CoreWriter()
+    writer.string(text)
+    return writer.toByteArray()
+}
+
+/**
+ * Decoded core `SearchState`. [status] is the core ordinal
+ * (0=INACTIVE, 1=SEARCHING, 2=READY, 3=STALE, 4=FAILED);
+ * [currentIndex] is -1 with no current match. The current range is
+ * 0-based lines with UTF-16 columns.
+ */
+public data class CoreSearchState(
+    public val status: Int,
+    public val pattern: String,
+    public val caseSensitive: Boolean,
+    public val wholeWord: Boolean,
+    public val useRegex: Boolean,
+    public val wrapAround: Boolean,
+    public val maxMatches: Int,
+    public val generation: Long,
+    public val matchCount: Int,
+    public val currentIndex: Int,
+    public val hasCurrentMatch: Boolean,
+    public val currentStartLine: Int,
+    public val currentStartColumn: Int,
+    public val currentEndLine: Int,
+    public val currentEndColumn: Int,
+    public val errorMessage: String,
+)
+
+/** Decodes one `SearchState` payload; exact consumption required. */
+public fun decodeCoreSearchState(bytes: ByteArray): CoreSearchState {
+    val reader = CoreReader(bytes)
+    val state = CoreSearchState(
+        status = reader.i32(),
+        pattern = reader.string(),
+        caseSensitive = reader.bool(),
+        wholeWord = reader.bool(),
+        useRegex = reader.bool(),
+        wrapAround = reader.bool(),
+        maxMatches = reader.i32(),
+        generation = reader.i64(),
+        matchCount = reader.i32(),
+        currentIndex = reader.i32(),
+        hasCurrentMatch = reader.bool(),
+        currentStartLine = reader.i32(),
+        currentStartColumn = reader.i32(),
+        currentEndLine = reader.i32(),
+        currentEndColumn = reader.i32(),
+        errorMessage = reader.string(),
+    )
+    require(reader.remaining == 0) {
+        "SearchState payload has ${reader.remaining} trailing byte(s)"
+    }
+    return state
+}
+
 private class CoreReader(private val bytes: ByteArray) {
     private var pos: Int = 0
 
@@ -261,6 +495,12 @@ private class CoreReader(private val bytes: ByteArray) {
     }
 
     fun f32(): Float = Float.fromBits(i32())
+
+    fun i64(): Long {
+        val low = i32().toLong() and 0xFFFFFFFFL
+        val high = i32().toLong()
+        return (high shl 32) or low
+    }
 
     fun bool(): Boolean = i32() != 0
 
@@ -406,6 +646,40 @@ private class CoreWriter {
     }
 
     fun i32(value: Int): Unit = u32(value)
+
+    fun u16(value: Int) {
+        ensure(2)
+        buffer[size++] = value.toByte()
+        buffer[size++] = (value ushr 8).toByte()
+    }
+
+    fun f32(value: Float): Unit = i32(value.toRawBits())
+
+    /** `U8String`: u32 byte length + UTF-8 bytes. */
+    fun string(text: String) {
+        val utf8 = text.encodeToByteArray()
+        u32(utf8.size)
+        ensure(utf8.size)
+        utf8.copyInto(buffer, size)
+        size += utf8.size
+    }
+
+    /**
+     * Batch decoration shape shared by every family:
+     * `u32 entry_count`, then per entry `u32 line, List<Item>`.
+     * Entries are grouped by line in first-seen order.
+     */
+    fun <T> batchByLine(items: List<T>, lineOf: (T) -> Int, writeItem: CoreWriter.(T) -> Unit) {
+        val byLine = LinkedHashMap<Int, MutableList<T>>()
+        for (item in items) byLine.getOrPut(lineOf(item)) { mutableListOf() }.add(item)
+        u32(byLine.size)
+        for ((line, lineItems) in byLine) {
+            require(line >= 0) { "Decoration line must be non-negative, was $line" }
+            u32(line)
+            u32(lineItems.size)
+            for (item in lineItems) writeItem(item)
+        }
+    }
 
     fun toByteArray(): ByteArray = buffer.copyOf(size)
 

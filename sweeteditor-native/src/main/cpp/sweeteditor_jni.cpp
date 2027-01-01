@@ -173,35 +173,6 @@ size_t nonNegative(jint value) {
     return value < 0 ? 0 : static_cast<size_t>(value);
 }
 
-// EditorOptions payload with the core's documented defaults, encoded
-// little-endian in header order (see c_api.h create_editor). Encoded
-// explicitly because null-keeps-defaults is only an observed
-// implementation detail, not a documented guarantee. The Kotlin side
-// encodes the same bytes for iOS (encodeDefaultEditorOptions).
-std::vector<uint8_t> defaultEditorOptions() {
-    std::vector<uint8_t> out;
-    out.reserve(49);
-    auto f32 = [&out](float value) {
-        uint32_t bits = 0;
-        std::memcpy(&bits, &value, sizeof(bits));
-        for (int i = 0; i < 4; ++i) out.push_back(static_cast<uint8_t>(bits >> (8 * i)));
-    };
-    auto i64 = [&out](int64_t value) {
-        const uint64_t bits = static_cast<uint64_t>(value);
-        for (int i = 0; i < 8; ++i) out.push_back(static_cast<uint8_t>(bits >> (8 * i)));
-    };
-    f32(10.0f);    // touch_slop
-    i64(300);      // double_tap_timeout
-    i64(500);      // long_press_ms
-    f32(3.5f);     // fling_friction
-    f32(50.0f);    // fling_min_velocity
-    f32(8000.0f);  // fling_max_velocity
-    i64(512);      // max_undo_stack_size (u64 on the wire)
-    i64(2000);     // key_chord_timeout_ms
-    out.push_back(0);  // reveal_selection_end_on_select_all (bool_u8)
-    return out;
-}
-
 // --- Measurer trampolines -------------------------------------------------
 // A Kotlin exception must never unwind into the core or stay pending
 // across later JNI calls, so each trampoline clears it and reports a
@@ -347,7 +318,7 @@ Java_io_github_rotalexdev_sweeteditor_native_NativeJni_freeDocument(
 
 JNIEXPORT jlong JNICALL
 Java_io_github_rotalexdev_sweeteditor_native_NativeJni_createSession(
-    JNIEnv* env, jobject /*thiz*/, jstring text, jobject measurer) {
+    JNIEnv* env, jobject /*thiz*/, jstring text, jobject measurer, jbyteArray options_payload) {
     if (g_vm == nullptr) env->GetJavaVM(&g_vm);
     if (measurer == nullptr) return 0;
 
@@ -394,7 +365,9 @@ Java_io_github_rotalexdev_sweeteditor_native_NativeJni_createSession(
     core_measurer.measure_icon_width = &trampolineMeasureIconWidth;
     core_measurer.get_font_metrics = &trampolineGetFontMetrics;
 
-    const std::vector<uint8_t> options = defaultEditorOptions();
+    // Create-time EditorOptions bytes encoded in Kotlin
+    // (encodeEditorOptions), so touch/undo/chord fields are host-set.
+    const std::vector<uint8_t> options = byteArrayToVector(env, options_payload);
     {
         // create_editor / editor_set_document may already measure.
         ActiveGuard guard(session);
@@ -655,6 +628,178 @@ Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionToggleFold(
     ActiveGuard guard(session);
     size_t out_size = 0;
     freePayload(editor_toggle_fold(session->editor, nonNegative(line), &out_size));
+}
+
+
+// Decoration batch dispatch: kind ordinals mirror Kotlin
+// DecorationBatchKind. A null payload clears the whole family; a
+// non-null payload is the family's SetBatch* CoreProtocol bytes.
+JNIEXPORT void JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionDecorationBatch(
+    JNIEnv* env, jobject /*thiz*/, jlong handle, jint kind, jbyteArray payload) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return;
+    const std::vector<uint8_t> bytes = byteArrayToVector(env, payload);
+    const uint8_t* data = bytes.empty() ? nullptr : bytes.data();
+    ActiveGuard guard(session);
+    size_t out_size = 0;
+    if (payload == nullptr) {
+        switch (kind) {
+            case 0: freePayload(editor_clear_inlay_hints(session->editor, &out_size)); break;
+            case 1: freePayload(editor_clear_phantom_texts(session->editor, &out_size)); break;
+            case 2: freePayload(editor_clear_gutter_icons(session->editor, &out_size)); break;
+            case 3: freePayload(editor_clear_codelens(session->editor, &out_size)); break;
+            case 4: freePayload(editor_clear_links(session->editor, &out_size)); break;
+            case 5: freePayload(editor_clear_diagnostics(session->editor, &out_size)); break;
+            case 6: freePayload(editor_clear_highlights_layer(session->editor, 0, &out_size)); break;
+            case 7: freePayload(editor_clear_highlights_layer(session->editor, 1, &out_size)); break;
+            case 8: freePayload(editor_clear_highlights_layer(session->editor, 2, &out_size)); break;
+            default: break;
+        }
+        return;
+    }
+    switch (kind) {
+        case 0:
+            freePayload(editor_set_batch_line_inlay_hints(session->editor, data, bytes.size(), &out_size));
+            break;
+        case 1:
+            freePayload(editor_set_batch_line_phantom_texts(session->editor, data, bytes.size(), &out_size));
+            break;
+        case 2:
+            freePayload(editor_set_batch_line_gutter_icons(session->editor, data, bytes.size(), &out_size));
+            break;
+        case 3:
+            freePayload(editor_set_batch_line_codelens(session->editor, data, bytes.size(), &out_size));
+            break;
+        case 4:
+            freePayload(editor_set_batch_line_links(session->editor, data, bytes.size(), &out_size));
+            break;
+        case 5:
+            freePayload(editor_set_batch_line_diagnostics(session->editor, data, bytes.size(), &out_size));
+            break;
+        case 6:
+        case 7:
+        case 8:
+            // Layer is inside the SetBatchLineSpansPayload header.
+            freePayload(editor_set_batch_line_spans(session->editor, data, bytes.size(), &out_size));
+            break;
+        default:
+            break;
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionSetMaxGutterIcons(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jint count) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return;
+    ActiveGuard guard(session);
+    size_t out_size = 0;
+    freePayload(editor_set_max_gutter_icons(
+        session->editor, static_cast<uint32_t>(count < 0 ? 0 : count), &out_size));
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionClearAllDecorations(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return;
+    ActiveGuard guard(session);
+    size_t out_size = 0;
+    freePayload(editor_clear_all_decorations(session->editor, &out_size));
+}
+
+// Integer option dispatch: kind ordinals mirror Kotlin EditorOptionKind.
+JNIEXPORT void JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionSetEditorOption(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jint kind, jint value) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return;
+    ActiveGuard guard(session);
+    size_t out_size = 0;
+    switch (kind) {
+        case 0: freePayload(editor_set_wrap_mode(session->editor, value, &out_size)); break;
+        case 1: freePayload(editor_set_tab_size(session->editor, value, &out_size)); break;
+        case 2: freePayload(editor_set_fold_arrow_mode(session->editor, value, &out_size)); break;
+        case 3: freePayload(editor_set_render_whitespace(session->editor, value, &out_size)); break;
+        case 4: freePayload(editor_set_render_line_breaks(session->editor, value, &out_size)); break;
+        case 5: freePayload(editor_set_gutter_sticky(session->editor, value, &out_size)); break;
+        case 6: freePayload(editor_set_gutter_visible(session->editor, value, &out_size)); break;
+        case 7: freePayload(editor_set_auto_indent_mode(session->editor, value, &out_size)); break;
+        case 8: freePayload(editor_set_insert_spaces(session->editor, value, &out_size)); break;
+        default: break;
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionSetScrollbarConfig(
+    JNIEnv* env, jobject /*thiz*/, jlong handle, jbyteArray payload) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return;
+    const std::vector<uint8_t> bytes = byteArrayToVector(env, payload);
+    ActiveGuard guard(session);
+    size_t out_size = 0;
+    freePayload(editor_set_scrollbar_config(
+        session->editor, bytes.empty() ? nullptr : bytes.data(), bytes.size(), &out_size));
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionSetRenderColors(
+    JNIEnv* env, jobject /*thiz*/, jlong handle, jbyteArray payload) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return;
+    const std::vector<uint8_t> bytes = byteArrayToVector(env, payload);
+    ActiveGuard guard(session);
+    size_t out_size = 0;
+    freePayload(editor_set_editor_render_colors(
+        session->editor, bytes.empty() ? nullptr : bytes.data(), bytes.size(), &out_size));
+}
+
+// Search dispatch: kind ordinals mirror Kotlin SearchActionKind.
+JNIEXPORT void JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionSearchAction(
+    JNIEnv* env, jobject /*thiz*/, jlong handle, jint kind, jbyteArray payload) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return;
+    const std::vector<uint8_t> bytes = byteArrayToVector(env, payload);
+    const uint8_t* data = bytes.empty() ? nullptr : bytes.data();
+    ActiveGuard guard(session);
+    size_t out_size = 0;
+    switch (kind) {
+        case 0: freePayload(editor_search(session->editor, data, bytes.size(), &out_size)); break;
+        case 1: freePayload(editor_find_next_search_match(session->editor, &out_size)); break;
+        case 2: freePayload(editor_find_previous_search_match(session->editor, &out_size)); break;
+        case 3:
+            freePayload(editor_replace_current_search_match(session->editor, data, bytes.size(), &out_size));
+            break;
+        case 4:
+            freePayload(editor_replace_all_search_matches(session->editor, data, bytes.size(), &out_size));
+            break;
+        case 5: freePayload(editor_clear_search(session->editor, &out_size)); break;
+        default: break;
+    }
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionSearchState(
+    JNIEnv* env, jobject /*thiz*/, jlong handle) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return nullptr;
+    size_t out_size = 0;
+    const uint8_t* payload = nullptr;
+    {
+        ActiveGuard guard(session);
+        payload = editor_get_search_state(session->editor, &out_size);
+    }
+    if (payload == nullptr) return nullptr;
+    jbyteArray result = env->NewByteArray(static_cast<jsize>(out_size));
+    if (result != nullptr && out_size > 0) {
+        env->SetByteArrayRegion(
+            result, 0, static_cast<jsize>(out_size),
+            reinterpret_cast<const jbyte*>(payload));
+    }
+    free_binary_data(reinterpret_cast<intptr_t>(payload));
+    return result;
 }
 
 JNIEXPORT jbyteArray JNICALL

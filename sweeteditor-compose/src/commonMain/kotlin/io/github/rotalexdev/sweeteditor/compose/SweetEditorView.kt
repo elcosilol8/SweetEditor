@@ -2,12 +2,11 @@ package io.github.rotalexdev.sweeteditor.compose
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -22,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -56,14 +56,19 @@ import io.github.rotalexdev.sweeteditor.core.BraceFoldProvider
 import io.github.rotalexdev.sweeteditor.core.CompletionItem
 import io.github.rotalexdev.sweeteditor.core.CompletionProvider
 import io.github.rotalexdev.sweeteditor.core.CoreRenderModel
+import io.github.rotalexdev.sweeteditor.core.CoreSearchState
 import io.github.rotalexdev.sweeteditor.core.EditorClipboard
 import io.github.rotalexdev.sweeteditor.core.EditorLink
+import io.github.rotalexdev.sweeteditor.core.SpanLayer
 import io.github.rotalexdev.sweeteditor.core.SweetEditorState
 import io.github.rotalexdev.sweeteditor.core.TokenKind
 import io.github.rotalexdev.sweeteditor.core.encodeBatchLineSpans
+import io.github.rotalexdev.sweeteditor.core.encodeEditorRenderColors
 import io.github.rotalexdev.sweeteditor.core.encodeFoldRegions
 import io.github.rotalexdev.sweeteditor.core.expandSnippet
 import io.github.rotalexdev.sweeteditor.native.NativeEditorSession
+import io.github.rotalexdev.sweeteditor.native.applyDecorations
+import io.github.rotalexdev.sweeteditor.native.applyOptions
 import io.github.rotalexdev.sweeteditor.native.createNativeEditorSession
 import io.github.rotalexdev.sweeteditor.native.preloadSweetEditorCore
 import kotlin.math.abs
@@ -114,8 +119,8 @@ public fun SweetEditorView(
     editable: Boolean = false,
     completionProvider: CompletionProvider? = null,
     onLinkClick: ((EditorLink) -> Unit)? = null,
-    completionPopup: @Composable (List<CompletionItem>, (CompletionItem) -> Unit) -> Unit =
-        { items, onPick -> DefaultCompletionPopup(items, theme, onPick) },
+    completionPopup: @Composable (List<CompletionItem>, Int, (CompletionItem) -> Unit) -> Unit =
+        { items, selectedIndex, onPick -> CompletionPopup(items, selectedIndex, onPick) },
 ) {
     val measurer = rememberTextMeasurer()
     var tick by remember { mutableIntStateOf(0) }
@@ -134,6 +139,12 @@ public fun SweetEditorView(
     var foldedStarts by remember(state) { mutableStateOf<Set<Int>>(emptySet()) }
     var dragAnchor by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val effectiveEditable = editable && !state.readOnly
+    var searchVisible by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var replaceText by remember { mutableStateOf("") }
+    var coreSearchState by remember { mutableStateOf<CoreSearchState?>(null) }
+    var completionSelected by remember { mutableIntStateOf(0) }
+    var completionDismissed by remember { mutableStateOf(false) }
 
     // Preload gate: the compiled core must be ready before any session
     // exists. Failure is an error state, never a Kotlin-rendered editor.
@@ -156,6 +167,7 @@ public fun SweetEditorView(
                 val created = createNativeEditorSession(
                     state.document.text,
                     ComposeNativeMeasurer(measurer, style),
+                    state.options,
                 )
                 if (created == null) {
                     null to "compiled core session unavailable on this target"
@@ -173,22 +185,107 @@ public fun SweetEditorView(
         state.syncFromNative(active.text, active.cursorLine, active.cursorColumn, active.selection)
         bump()
     }
-    val coreModel = remember(session, tick, viewport, effectiveEditable, theme, state.document, foldedStarts) {
+    val coreModel = remember(
+        session, tick, viewport, effectiveEditable, theme, state.document,
+        foldedStarts, state.decorations, state.options,
+    ) {
         session?.let { s ->
             if (viewport.width > 0 && viewport.height > 0) s.setViewport(viewport.width, viewport.height)
             s.setReadOnly(!effectiveEditable)
             for (kind in TokenKind.entries) {
                 s.registerTextStyle(kind.ordinal + 1, theme.color(kind).toArgb(), 0, 0)
             }
+            s.applyOptions(state.options)
+            s.setRenderColors(
+                encodeEditorRenderColors(
+                    text = theme.foreground.toArgb(),
+                    link = theme.number.toArgb(),
+                    activeLink = theme.keyword.toArgb(),
+                    codeLens = theme.gutter.toArgb(),
+                    activeCodeLens = theme.foreground.toArgb(),
+                ),
+            )
             // Decoration inputs only: spans/fold ranges go to the core,
             // which decides layout, visibility and final geometry.
-            s.setBatchLineSpans(encodeBatchLineSpans(BasicSyntaxProvider.spans(state.document)) { it.ordinal + 1 })
+            // Host decorations apply first (empty families clear), then
+            // built-in syntax spans fill the lines host SYNTAX spans do
+            // not cover, so host spans win without going stale.
+            s.applyDecorations(state.decorations)
+            val hostSyntaxLines = state.decorations.spans
+                .filter { it.layer == SpanLayer.SYNTAX }
+                .map { it.line }
+                .toSet()
+            s.setBatchLineSpans(
+                encodeBatchLineSpans(
+                    BasicSyntaxProvider.spans(state.document)
+                        .filter { it.line !in hostSyntaxLines },
+                ) { it.ordinal + 1 },
+            )
             s.setFoldRegions(encodeFoldRegions(BraceFoldProvider.folds(state.document), foldedStarts))
             s.renderModel()
         }
     }
     val currentCoreModel by rememberUpdatedState(coreModel)
     val loadError = coreError ?: sessionState?.second
+    val completionItems = remember(
+        state.document, state.cursor, tick, effectiveEditable, completionProvider, session,
+    ) {
+        if (effectiveEditable && completionProvider != null && session != null) {
+            state.completions(completionProvider)
+        } else {
+            emptyList()
+        }
+    }
+    val completionVisible = completionItems.isNotEmpty() && !completionDismissed
+    LaunchedEffect(completionItems) { completionSelected = 0 }
+    LaunchedEffect(state.document, state.cursor) { completionDismissed = false }
+    fun acceptCompletion(item: CompletionItem) {
+        val active = session ?: return
+        val range = state.completionPrefixRange()
+        active.setSelection(range.startLine, range.startCol, range.endLine, range.endCol)
+        if (item.snippet) {
+            val expanded = expandSnippet(item.insertText)
+            active.insertText(expanded.text)
+            syncNative(active)
+            expanded.tabstops.firstOrNull()?.let { tabstop ->
+                val before = expanded.text.substring(
+                    0,
+                    tabstop.coerceIn(0, expanded.text.length),
+                )
+                val line = range.startLine + before.count { it == '\n' }
+                val col = if ('\n' in before) {
+                    before.length - (before.lastIndexOf('\n') + 1)
+                } else {
+                    range.startCol + before.length
+                }
+                active.setCursor(line, col)
+                syncNative(active)
+            }
+        } else {
+            active.insertText(item.insertText)
+            syncNative(active)
+        }
+        bump()
+    }
+    fun refreshSearchState() {
+        coreSearchState = session?.searchState()
+    }
+    fun runSearch(query: String) {
+        val active = session ?: return
+        if (query.isEmpty()) {
+            active.clearSearch()
+        } else {
+            active.search(query)
+        }
+        syncNative(active)
+        refreshSearchState()
+    }
+    fun closeSearch() {
+        searchVisible = false
+        session?.clearSearch()
+        coreSearchState = null
+        session?.let { syncNative(it) }
+    }
 
     Box(
         modifier.fillMaxSize().background(theme.background)
@@ -259,10 +356,52 @@ public fun SweetEditorView(
                     Modifier.fillMaxSize()
                         .focusable()
                         .onPreviewKeyEvent { event ->
-                            if (!effectiveEditable || event.type != KeyEventType.KeyDown) {
+                            if (event.type != KeyEventType.KeyDown) {
                                 return@onPreviewKeyEvent false
                             }
                             val mod = event.isCtrlPressed || event.isMetaPressed
+                            if (mod && event.key == Key.F) {
+                                searchVisible = true
+                                return@onPreviewKeyEvent true
+                            }
+                            if (event.key == Key.Escape && completionVisible) {
+                                completionDismissed = true
+                                return@onPreviewKeyEvent true
+                            }
+                            if (event.key == Key.Escape && searchVisible) {
+                                closeSearch()
+                                return@onPreviewKeyEvent true
+                            }
+                            if (!effectiveEditable) {
+                                return@onPreviewKeyEvent false
+                            }
+                            if (completionVisible) {
+                                when (event.key) {
+                                    Key.DirectionDown -> {
+                                        completionSelected =
+                                            (completionSelected + 1) % completionItems.size
+                                        return@onPreviewKeyEvent true
+                                    }
+                                    Key.DirectionUp -> {
+                                        completionSelected =
+                                            (completionSelected - 1 + completionItems.size) %
+                                            completionItems.size
+                                        return@onPreviewKeyEvent true
+                                    }
+                                    Key.Enter, Key.NumPadEnter, Key.Tab -> {
+                                        acceptCompletion(
+                                            completionItems[
+                                                completionSelected.coerceIn(
+                                                    0,
+                                                    completionItems.lastIndex,
+                                                ),
+                                            ],
+                                        )
+                                        return@onPreviewKeyEvent true
+                                    }
+                                    else -> Unit
+                                }
+                            }
                             fun homeEnd(end: Boolean) {
                                 val line = state.cursor.line
                                 val col = if (end) {
@@ -404,49 +543,67 @@ public fun SweetEditorView(
                         drawRect(theme.background)
                     }
                 }
-                if (effectiveEditable && completionProvider != null) {
-                    val items = remember(state.document, state.cursor, tick) {
-                        state.completions(completionProvider)
-                    }
-                    if (items.isNotEmpty()) {
-                        val density = LocalDensity.current.density
-                        val popupX = coreModel?.let { (it.cursor.x / density).dp } ?: 64.dp
-                        val popupY = coreModel?.let {
-                            ((it.cursor.y + it.cursor.height) / density).dp
-                        } ?: (state.cursor.line * lineHeight + lineHeight).dp
-                        Box(Modifier.offset(x = popupX, y = popupY)) {
-                            completionPopup(items) { item ->
-                                val range = state.completionPrefixRange()
-                                session.setSelection(
-                                    range.startLine, range.startCol,
-                                    range.endLine, range.endCol,
-                                )
-                                if (item.snippet) {
-                                    val expanded = expandSnippet(item.insertText)
-                                    session.insertText(expanded.text)
-                                    syncNative(session)
-                                    expanded.tabstops.firstOrNull()?.let { tabstop ->
-                                        val before = expanded.text.substring(
-                                            0,
-                                            tabstop.coerceIn(0, expanded.text.length),
-                                        )
-                                        val line = range.startLine + before.count { it == '\n' }
-                                        val col = if ('\n' in before) {
-                                            before.length - (before.lastIndexOf('\n') + 1)
-                                        } else {
-                                            range.startCol + before.length
-                                        }
-                                        session.setCursor(line, col)
-                                        syncNative(session)
-                                    }
-                                } else {
-                                    session.insertText(item.insertText)
-                                    syncNative(session)
-                                }
-                                bump()
-                            }
+                if (completionVisible) {
+                    val density = LocalDensity.current.density
+                    val popupX = coreModel?.let { (it.cursor.x / density).dp } ?: 64.dp
+                    val popupY = coreModel?.let {
+                        ((it.cursor.y + it.cursor.height) / density).dp
+                    } ?: (state.cursor.line * lineHeight + lineHeight).dp
+                    Box(Modifier.offset(x = popupX, y = popupY)) {
+                        completionPopup(completionItems, completionSelected) { item ->
+                            acceptCompletion(item)
                         }
                     }
+                }
+                if (searchVisible) {
+                    SweetEditorSearchBar(
+                        query = searchQuery,
+                        onQueryChange = { query ->
+                            searchQuery = query
+                            runSearch(query)
+                        },
+                        matchCount = coreSearchState?.matchCount ?: 0,
+                        currentMatchIndex = coreSearchState?.currentIndex ?: -1,
+                        onPrevious = {
+                            session.findPreviousSearchMatch()
+                            syncNative(session)
+                            refreshSearchState()
+                        },
+                        onNext = {
+                            session.findNextSearchMatch()
+                            syncNative(session)
+                            refreshSearchState()
+                        },
+                        onClose = { closeSearch() },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                            .widthIn(max = 520.dp),
+                        replaceText = if (effectiveEditable) replaceText else null,
+                        onReplaceTextChange = if (effectiveEditable) {
+                            { replaceText = it }
+                        } else {
+                            null
+                        },
+                        onReplace = if (effectiveEditable) {
+                            {
+                                session.replaceCurrentSearchMatch(replaceText)
+                                syncNative(session)
+                                refreshSearchState()
+                            }
+                        } else {
+                            null
+                        },
+                        onReplaceAll = if (effectiveEditable) {
+                            {
+                                session.replaceAllSearchMatches(replaceText)
+                                syncNative(session)
+                                refreshSearchState()
+                            }
+                        } else {
+                            null
+                        },
+                    )
                 }
             }
         }
@@ -496,20 +653,17 @@ private fun CoreRenderModel.positionAt(offset: Offset): Pair<Int, Int>? {
     return line.logicalLine to col
 }
 
-/** Default completion popup (slot-overridable in [SweetEditorView]). */
+/**
+ * Legacy default completion popup, kept for source compatibility.
+ * The view's default slot is now the Material 3 [CompletionPopup]
+ * with keyboard selection; [theme] is ignored because the popup
+ * follows `MaterialTheme`.
+ */
 @Composable
 public fun DefaultCompletionPopup(
     items: List<CompletionItem>,
     theme: SweetEditorTheme,
     onPick: (CompletionItem) -> Unit,
 ) {
-    Column(Modifier.background(theme.background).padding(4.dp)) {
-        items.take(8).forEach { item ->
-            BasicText(
-                text = item.label + (item.detail?.let { "  $it" } ?: ""),
-                style = TextStyle(color = theme.foreground, fontSize = 13.sp, fontFamily = FontFamily.Monospace),
-                modifier = Modifier.clickable { onPick(item) }.padding(horizontal = 8.dp, vertical = 4.dp),
-            )
-        }
-    }
+    CompletionPopup(items, selectedIndex = 0, onSelect = onPick)
 }

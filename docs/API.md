@@ -42,7 +42,12 @@ through a transparent Compose text field. Read-only when `editable` is
 false or `state.readOnly` is true. Syntax spans and fold ranges fed to
 the core come from the built-in `BasicSyntaxProvider` /
 `BraceFoldProvider` (not yet host-configurable on the view).
-`DefaultCompletionPopup(items, theme, onPick)` is the default popup slot.
+The default popup slot is the Material 3 `CompletionPopup(items,
+selectedIndex, onSelect)`; the slot signature is
+`(items, selectedIndex, onPick)` so hosts can render their own with
+the same keyboard selection (Up/Down move, Enter/Tab accept, Escape
+dismisses). `DefaultCompletionPopup(items, theme, onPick)` remains
+as a compatibility wrapper.
 
 ## State (`sweeteditor-core`)
 
@@ -74,13 +79,18 @@ SYNTAX/SEMANTIC/OVERLAY), `diagnostics` (`Diagnostic` +
 (`EditorLink`), `diff` (`DiffLine` + `DiffKind`), `gutterIcons`
 (`GutterIcon`). `EditorDecorations.Empty` is the default.
 
-**Current wiring limit:** the view only consumes `links` (tap →
-`onLinkClick`). Diagnostics, inlay hints, ghost text, code lens, diff,
-gutter icons and layer spans are accepted as host values but are not
-yet forwarded to the compiled core, so they do not render. The native
-session has no decoration setters yet (only batch line spans, fold
-regions and text styles). Do not promise them in a host UI until that
-wiring lands.
+The view forwards every family to the compiled core on each frame
+(`applyDecorations` on the session): layer spans per layer (host
+style ids must be registered first; host SYNTAX spans win on the
+lines they cover over the built-in syntax provider), diagnostics,
+inlay hints, ghost text (phantom texts), code lens, links and gutter
+icons (with max-gutter-icons reservation). Empty families are
+cleared in the core, so replacing `state.decorations` wholesale
+never leaves stale decorations. `links` also drive tap →
+`onLinkClick`. Only `diff` is not forwarded: the core diff model
+needs removed-line text that `DiffLine` does not carry. Diagnostic
+message/source and code-lens command strings stay host-side (the
+core decorations carry severity / an integer command id only).
 
 ## Completion
 
@@ -102,10 +112,15 @@ the first tabstop.
 
 `state.search(query, ignoreCase = false): List<SearchMatch>` returns all
 non-overlapping matches as UTF-16 offsets (`SearchMatch(start, end)`)
-over the snapshot. There is no search highlighting or replace in the
-view yet; replacing would go through the core session. The snapshot
-syncs on edits but `SweetEditorState` is not Compose snapshot state, so
-a host must recompose itself to refresh results after editing.
+over the snapshot (pure helper). The view additionally wires the
+Material 3 `SweetEditorSearchBar` to the core's own search:
+Ctrl/Cmd+F opens it, matches highlight in the render model,
+Enter/Shift+Enter and the arrows navigate, replace / replace-all go
+through the core session (editable only), Escape closes and clears.
+Hosts driving a session directly use `search(...)`,
+`findNextSearchMatch()`, `findPreviousSearchMatch()`,
+`replaceCurrentSearchMatch(...)`, `replaceAllSearchMatches(...)`,
+`clearSearch()` and `searchState(): CoreSearchState?`.
 
 ## Options
 
@@ -119,10 +134,17 @@ a host must recompose itself to refresh results after editing.
 `doubleTapTimeoutMs`, `longPressMs`, `maxUndoStackSize`,
 `keyChordTimeoutMs`. Set via `state.options`.
 
-**Current wiring limit:** except `bracketMatching` (read by
-`bracketMatch()`), options are not applied to the core session by the
-view yet; the session is created with the core's documented defaults.
-Treat `EditorOptions` as the declared surface, not as live behavior.
+The view applies options to the core session (`applyOptions`):
+wrap mode, tab size, fold-arrow mode, whitespace rendering, line
+breaks, gutter sticky/visible, auto-indent, insert-spaces and
+scrollbar visibility are live setters. Create-time fields
+(`touchSlop`, `doubleTapTimeoutMs`, `longPressMs`,
+`maxUndoStackSize`, `keyChordTimeoutMs`) are encoded into the
+`create_editor` payload when the session is created from
+`state.options`, so changing them needs a new session. `lineNumbers`,
+`indentGuides` and `bracketMatching` have no core setter and remain
+host-side declarations (`bracketMatching` is read by
+`bracketMatch()`).
 
 ## Syntax and fold inputs
 
@@ -167,9 +189,18 @@ confined: `text`, `cursorLine`, `cursorColumn`, `selection`,
 `setSelection`, `moveCursor(direction, extendSelection)`,
 `setBatchLineSpans(payload)`, `registerTextStyle(id, color,
 backgroundColor, fontStyle)`, `setFoldRegions(payload)`,
-`toggleFold(line)`, `renderModel(): CoreRenderModel?`, `close()`
-(idempotent). Payloads come from `encodeBatchLineSpans` /
-`encodeFoldRegions` and frames decode via `decodeCoreRenderModel` into
+`toggleFold(line)`, decoration batches
+(`setDecorationBatch(kind, payload?)`, `setMaxGutterIcons`,
+`clearAllDecorations`, plus the typed `applyDecorations(...)`
+extension), options (`setEditorOption(kind, value)`,
+`setScrollbarConfig(payload)`, `setRenderColors(payload)`, plus
+`applyOptions(...)`), core search (above), `renderModel():
+CoreRenderModel?`, `close()` (idempotent).
+`createNativeEditorSession(initialText, measurer, options)` takes
+the create-time `EditorOptions`. Payloads come from the
+`encodeBatch*` / `encodeScrollbarConfig` / `encodeEditorRenderColors`
+/ `encodeSearchRequest` encoders and frames decode via
+`decodeCoreRenderModel` into
 `CoreRenderModel` (`CoreVisualLine`, `CoreVisualRun`, `CoreCursor`,
 `CoreRangeEffect`, `CoreGuideSegment`, `CoreGutterIcon`,
 `CoreFoldMarker`, `CoreScrollbar`, selection handles) in

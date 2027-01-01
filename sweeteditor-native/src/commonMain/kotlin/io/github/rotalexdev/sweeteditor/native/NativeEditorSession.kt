@@ -1,7 +1,22 @@
 package io.github.rotalexdev.sweeteditor.native
 
 import io.github.rotalexdev.sweeteditor.core.CoreRenderModel
+import io.github.rotalexdev.sweeteditor.core.CoreSearchState
+import io.github.rotalexdev.sweeteditor.core.EditorDecorations
+import io.github.rotalexdev.sweeteditor.core.EditorOptions
+import io.github.rotalexdev.sweeteditor.core.SpanLayer
 import io.github.rotalexdev.sweeteditor.core.decodeCoreRenderModel
+import io.github.rotalexdev.sweeteditor.core.decodeCoreSearchState
+import io.github.rotalexdev.sweeteditor.core.encodeBatchCodeLens
+import io.github.rotalexdev.sweeteditor.core.encodeBatchDiagnostics
+import io.github.rotalexdev.sweeteditor.core.encodeBatchGhostText
+import io.github.rotalexdev.sweeteditor.core.encodeBatchGutterIcons
+import io.github.rotalexdev.sweeteditor.core.encodeBatchInlayHints
+import io.github.rotalexdev.sweeteditor.core.encodeBatchLayerSpans
+import io.github.rotalexdev.sweeteditor.core.encodeBatchLinks
+import io.github.rotalexdev.sweeteditor.core.encodeScrollbarConfig
+import io.github.rotalexdev.sweeteditor.core.encodeSearchRequest
+import io.github.rotalexdev.sweeteditor.core.encodeU8StringPayload
 
 /**
  * Text measurement injected into the MIT native core at session creation.
@@ -128,6 +143,93 @@ public interface NativeEditorSession : AutoCloseable {
     public fun toggleFold(line: Int)
 
     /**
+     * Applies one decoration family batch (CoreProtocol payload from
+     * the `encodeBatch*` functions in sweeteditor-core), or clears the
+     * whole family when [payload] is null. Prefer [applyDecorations]
+     * unless driving one family directly.
+     */
+    public fun setDecorationBatch(kind: DecorationBatchKind, payload: ByteArray?)
+
+    /** Reserves gutter width for [count] icons per line (0 = none). */
+    public fun setMaxGutterIcons(count: Int)
+
+    /** Clears every decoration family in the core, spans included. */
+    public fun clearAllDecorations()
+
+    /**
+     * Applies one integer-valued editor option. Prefer [applyOptions]
+     * unless driving one option directly; the value encoding per kind
+     * is documented on [EditorOptionKind].
+     */
+    public fun setEditorOption(kind: EditorOptionKind, value: Int)
+
+    /** Applies a `ScrollbarConfig` payload (see `encodeScrollbarConfig`). */
+    public fun setScrollbarConfig(payload: ByteArray)
+
+    /** Applies an `EditorRenderColors` payload (see `encodeEditorRenderColors`). */
+    public fun setRenderColors(payload: ByteArray)
+
+    /**
+     * Low-level search dispatch; prefer the typed search methods
+     * below. [payload] is a `SearchRequest` for
+     * [SearchActionKind.SEARCH], a bare `U8String` for replacements,
+     * and null for navigation/clear.
+     */
+    public fun searchAction(kind: SearchActionKind, payload: ByteArray?)
+
+    /** Raw `SearchState` payload, or null when closed. */
+    public fun searchStatePayload(): ByteArray?
+
+    /** Starts/replaces core search; matches highlight in the render model. */
+    public fun search(
+        pattern: String,
+        caseSensitive: Boolean = false,
+        wholeWord: Boolean = false,
+        useRegex: Boolean = false,
+    ) {
+        searchAction(
+            SearchActionKind.SEARCH,
+            encodeSearchRequest(pattern, caseSensitive, wholeWord, useRegex),
+        )
+    }
+
+    /** Moves to the next search match (wraps per the search options). */
+    public fun findNextSearchMatch() {
+        searchAction(SearchActionKind.FIND_NEXT, null)
+    }
+
+    /** Moves to the previous search match. */
+    public fun findPreviousSearchMatch() {
+        searchAction(SearchActionKind.FIND_PREVIOUS, null)
+    }
+
+    /** Replaces the current search match with [replacement]. */
+    public fun replaceCurrentSearchMatch(replacement: String) {
+        searchAction(SearchActionKind.REPLACE_CURRENT, encodeU8StringPayload(replacement))
+    }
+
+    /** Replaces every current search match with [replacement]. */
+    public fun replaceAllSearchMatches(replacement: String) {
+        searchAction(SearchActionKind.REPLACE_ALL, encodeU8StringPayload(replacement))
+    }
+
+    /** Clears search state, highlights and the search-owned selection. */
+    public fun clearSearch() {
+        searchAction(SearchActionKind.CLEAR, null)
+    }
+
+    /** Latest core search state, or null when closed/undecodable. */
+    public fun searchState(): CoreSearchState? {
+        val bytes = searchStatePayload() ?: return null
+        if (bytes.isEmpty()) return null
+        return try {
+            decodeCoreSearchState(bytes)
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
+    /**
      * Builds and decodes one frame from the core, or null when the session
      * is closed or the payload cannot be decoded. Call [setViewport] (and
      * apply spans/folds) first; geometry is final, a renderer only draws.
@@ -136,6 +238,117 @@ public interface NativeEditorSession : AutoCloseable {
 
     /** Frees the native editor/document and releases the measurer. Idempotent. */
     override fun close()
+}
+
+/** Core search operations dispatched by [NativeEditorSession.searchAction]. */
+public enum class SearchActionKind {
+    SEARCH,
+    FIND_NEXT,
+    FIND_PREVIOUS,
+    REPLACE_CURRENT,
+    REPLACE_ALL,
+    CLEAR,
+}
+
+/** Decoration families the core accepts as batch payloads. */
+public enum class DecorationBatchKind {
+    INLAY_HINTS,
+    PHANTOM_TEXTS,
+    GUTTER_ICONS,
+    CODE_LENS,
+    LINKS,
+    DIAGNOSTICS,
+    SPANS_SYNTAX,
+    SPANS_SEMANTIC,
+    SPANS_OVERLAY,
+}
+
+/**
+ * Integer-valued editor options with a live core setter. Values are
+ * the core's enum ordinals / plain ints: wrap 0=NONE 1=CHAR_BREAK
+ * 2=WORD_BREAK, fold arrows 0=AUTO 1=ALWAYS 2=HIDDEN, whitespace
+ * 0=NONE 1=BOUNDARY 2=SELECTION 3=TRAILING 4=ALL, auto-indent
+ * 0=NONE 1=KEEP_INDENT, booleans as 0/1, tab size as spaces per stop.
+ */
+public enum class EditorOptionKind {
+    WRAP_MODE,
+    TAB_SIZE,
+    FOLD_ARROW_MODE,
+    RENDER_WHITESPACE,
+    RENDER_LINE_BREAKS,
+    GUTTER_STICKY,
+    GUTTER_VISIBLE,
+    AUTO_INDENT,
+    INSERT_SPACES,
+}
+
+/**
+ * Forwards every [EditorDecorations] family to the core, replacing
+ * the previous set wholesale: empty families are cleared, not left
+ * stale. Layer spans go per layer (host style ids must already be
+ * registered); [EditorDecorations.diff] is not forwarded because the
+ * core diff model needs removed-line text our [io.github.rotalexdev.sweeteditor.core.DiffLine]
+ * does not carry.
+ */
+public fun NativeEditorSession.applyDecorations(decorations: EditorDecorations) {
+    for (layer in SpanLayer.entries) {
+        val spans = decorations.spans.filter { it.layer == layer }
+        setDecorationBatch(
+            when (layer) {
+                SpanLayer.SYNTAX -> DecorationBatchKind.SPANS_SYNTAX
+                SpanLayer.SEMANTIC -> DecorationBatchKind.SPANS_SEMANTIC
+                SpanLayer.OVERLAY -> DecorationBatchKind.SPANS_OVERLAY
+            },
+            spans.takeIf { it.isNotEmpty() }?.let(::encodeBatchLayerSpans),
+        )
+    }
+    setDecorationBatch(
+        DecorationBatchKind.INLAY_HINTS,
+        decorations.inlayHints.takeIf { it.isNotEmpty() }?.let(::encodeBatchInlayHints),
+    )
+    setDecorationBatch(
+        DecorationBatchKind.PHANTOM_TEXTS,
+        decorations.ghostText.takeIf { it.isNotEmpty() }?.let(::encodeBatchGhostText),
+    )
+    setDecorationBatch(
+        DecorationBatchKind.GUTTER_ICONS,
+        decorations.gutterIcons.takeIf { it.isNotEmpty() }?.let(::encodeBatchGutterIcons),
+    )
+    setMaxGutterIcons(
+        decorations.gutterIcons.groupBy { it.line }.values.maxOfOrNull { it.size } ?: 0,
+    )
+    setDecorationBatch(
+        DecorationBatchKind.CODE_LENS,
+        decorations.codeLens.takeIf { it.isNotEmpty() }?.let(::encodeBatchCodeLens),
+    )
+    setDecorationBatch(
+        DecorationBatchKind.LINKS,
+        decorations.links.takeIf { it.isNotEmpty() }?.let(::encodeBatchLinks),
+    )
+    setDecorationBatch(
+        DecorationBatchKind.DIAGNOSTICS,
+        decorations.diagnostics.takeIf { it.isNotEmpty() }?.let(::encodeBatchDiagnostics),
+    )
+}
+
+/**
+ * Applies the live-settable [EditorOptions] fields to the core.
+ * Create-time fields (touch slop, tap/long-press timeouts, undo stack
+ * size, key-chord timeout) are encoded at session creation instead;
+ * `lineNumbers`, `indentGuides` and `bracketMatching` have no core
+ * setter and stay host-side declarations.
+ */
+public fun NativeEditorSession.applyOptions(options: EditorOptions) {
+    setEditorOption(EditorOptionKind.WRAP_MODE, options.wrapMode.ordinal)
+    setEditorOption(EditorOptionKind.TAB_SIZE, options.tabSize.coerceAtLeast(1))
+    setEditorOption(EditorOptionKind.FOLD_ARROW_MODE, options.foldArrowMode.ordinal)
+    setEditorOption(EditorOptionKind.RENDER_WHITESPACE, options.renderWhitespace.ordinal)
+    setEditorOption(EditorOptionKind.RENDER_LINE_BREAKS, if (options.renderLineBreaks) 1 else 0)
+    setEditorOption(EditorOptionKind.GUTTER_STICKY, if (options.gutterSticky) 1 else 0)
+    setEditorOption(EditorOptionKind.GUTTER_VISIBLE, if (options.gutterVisible) 1 else 0)
+    setEditorOption(EditorOptionKind.AUTO_INDENT, if (options.autoIndent) 1 else 0)
+    setEditorOption(EditorOptionKind.INSERT_SPACES, if (options.insertSpaces) 1 else 0)
+    setScrollbarConfig(encodeScrollbarConfig(options.scrollbarVisible))
 }
 
 /**
@@ -162,6 +375,7 @@ public interface NativeEditorSession : AutoCloseable {
 public expect fun createNativeEditorSession(
     initialText: String,
     measurer: NativeTextMeasurer,
+    options: EditorOptions = EditorOptions(),
 ): NativeEditorSession?
 
 /**
@@ -199,18 +413,19 @@ internal fun decodeRenderModelOrNull(bytes: ByteArray?): CoreRenderModel? {
 }
 
 /**
- * `EditorOptions` payload with the core's documented defaults, encoded
- * little-endian in header order: f32 touch_slop=10, i64
- * double_tap_timeout=300, i64 long_press_ms=500, f32 fling_friction=3.5,
- * f32 fling_min_velocity=50, f32 fling_max_velocity=8000, u64
- * max_undo_stack_size=512, i64 key_chord_timeout_ms=2000, bool_u8
- * reveal_selection_end_on_select_all=false.
+ * Create-time `EditorOptions` payload, encoded little-endian in
+ * header order: f32 touch_slop, i64 double_tap_timeout, i64
+ * long_press_ms, f32 fling_friction=3.5, f32 fling_min_velocity=50,
+ * f32 fling_max_velocity=8000 (fling has no host option yet), u64
+ * max_undo_stack_size, i64 key_chord_timeout_ms, bool_u8
+ * reveal_selection_end_on_select_all=false. Touch/undo/chord fields
+ * come from [options]; defaults match the core's documented defaults.
  *
  * Why encode explicitly instead of passing null: null-keeps-defaults is
  * only an observed implementation detail of the core, not a documented
- * guarantee. The JNI shim encodes the same bytes in C++.
+ * guarantee. The JNI shim receives these bytes from Kotlin.
  */
-internal fun encodeDefaultEditorOptions(): ByteArray {
+internal fun encodeEditorOptions(options: EditorOptions): ByteArray {
     val out = ByteArray(49)
     var pos = 0
     fun f32(value: Float) {
@@ -220,14 +435,14 @@ internal fun encodeDefaultEditorOptions(): ByteArray {
     fun i64(value: Long) {
         for (i in 0 until 8) out[pos++] = (value ushr (8 * i)).toByte()
     }
-    f32(10f)
-    i64(300L)
-    i64(500L)
+    f32(options.touchSlop)
+    i64(options.doubleTapTimeoutMs)
+    i64(options.longPressMs)
     f32(3.5f)
     f32(50f)
     f32(8000f)
-    i64(512L)
-    i64(2000L)
+    i64(options.maxUndoStackSize.coerceAtLeast(0).toLong())
+    i64(options.keyChordTimeoutMs)
     out[pos] = 0
     return out
 }
