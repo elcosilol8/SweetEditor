@@ -49,7 +49,7 @@ jobs:
           set -e
           find ~/.m2/repository/io/github/rotalexdev -name "sweeteditor-native*" | sort
           AAR=$(find ~/.m2/repository/io/github/rotalexdev -name "sweeteditor-native-android-*.aar" | head -1)
-          JAR=$(find ~/.m2/repository/io/github/rotalexdev -name "sweeteditor-native-jvm-*.jar" | head -1)
+          JAR=$(find ~/.m2/repository/io/github/rotalexdev -name "sweeteditor-native-jvm-*.jar" ! -name "*-sources.jar" | head -1)
           echo "AAR=$AAR"; echo "JAR=$JAR"
           test -n "$AAR" && test -n "$JAR"
           unzip -l "$AAR"
@@ -151,7 +151,7 @@ jobs:
         run: |
           set -e
           AAR=$(find sweeteditor-native/build/outputs -name "*.aar" | head -1)
-          JAR=$(find sweeteditor-native/build/libs -name "*jvm*.jar" | head -1)
+          JAR=$(find sweeteditor-native/build/libs -name "*jvm*.jar" ! -name "*-sources.jar" | head -1)
           echo "AAR=$AAR"; echo "JAR=$JAR"
           test -n "$AAR" && test -n "$JAR"
           unzip -l "$AAR"
