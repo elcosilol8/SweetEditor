@@ -1,5 +1,10 @@
 package io.github.rotalexdev.sweeteditor.compose
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -48,8 +53,9 @@ public data class SweetEditorTheme(
  * Canvas renderer + editable basics: tap places caret, drag selects,
  * gutter tap toggles fold, hardware keys edit (chars, Enter, Backspace,
  * Delete, arrows, Ctrl/Cmd+A/C/X/V/Z/Y) through the platform clipboard.
- * Limit: soft-keyboard IME session is not wired yet (Android/iOS need a
- * platform text-input session); read-only when [editable] is false.
+ * Soft-keyboard IME on every target via a transparent Compose text field
+ * behind the Canvas (focus requested on tap); read-only when [editable]
+ * is false. The Canvas remains the only visible renderer.
  */
 @Composable
 public fun SweetEditorView(
@@ -74,9 +80,24 @@ public fun SweetEditorView(
     val focusRequester = remember { FocusRequester() }
     fun bump() { tick++ }
 
+    Box(modifier.fillMaxSize()) {
+    if (editable) {
+        val sel = state.selectionOffsets()
+        BasicTextField(
+            value = TextFieldValue(
+                text = state.document.text,
+                selection = if (sel != null) TextRange(sel.first, sel.second) else TextRange(state.caretOffset()),
+            ),
+            onValueChange = { v ->
+                state.applyExternalText(v.text, v.selection.start, v.selection.end); bump()
+            },
+            modifier = Modifier.fillMaxSize().focusRequester(focusRequester),
+            textStyle = TextStyle(color = Color.Transparent, fontSize = fontSizeSp.sp, fontFamily = FontFamily.Monospace),
+            cursorBrush = SolidColor(Color.Transparent),
+        )
+    }
     Canvas(
-        modifier.fillMaxSize()
-            .focusRequester(focusRequester)
+        Modifier.fillMaxSize()
             .focusable()
             .onPreviewKeyEvent { event ->
                 if (!editable || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -165,5 +186,6 @@ public fun SweetEditorView(
                 drawLine(theme.cursor, Offset(x, y), Offset(x, y + lineHeight * density), strokeWidth = 2f)
             }
         }
+    }
     }
 }

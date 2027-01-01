@@ -28,3 +28,6 @@ public object UnavailableNativeBridge : NativeDocumentBridge {
     override fun documentText(handle: Long): String? = null
     override fun freeDocument(handle: Long) = Unit
 }
+
+/** Platform bridge: JNI on Android/JVM, cinterop on iOS, unavailable on JS/Wasm. */
+public expect fun nativeBridge(): NativeDocumentBridge

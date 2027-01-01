@@ -134,6 +134,28 @@ public class SweetEditorState(public var document: EditorDocument, private val e
     public fun cut(clipboard: EditorClipboard) { if (!readOnly && selection != null) { copy(clipboard); insertText("") } }
     public fun paste(clipboard: EditorClipboard) { clipboard.read()?.let(::insertText) }
 
+    /** Offset (UTF-16 units) of the caret; for platform text-input sessions. */
+    public fun caretOffset(): Int = document.offsetOf(cursor.line, cursor.col)
+    public fun selectionOffsets(): Pair<Int, Int>? = selection?.let {
+        document.offsetOf(it.startLine, it.startCol) to document.offsetOf(it.endLine, it.endCol)
+    }
+
+    /**
+     * Apply text coming from a platform IME / text-input session (all targets).
+     * [selStart]/[selEnd] are UTF-16 offsets in [newText].
+     */
+    public fun applyExternalText(newText: String, selStart: Int, selEnd: Int) {
+        if (readOnly) return
+        if (newText != document.text) {
+            history.push(document)
+            document = EditorDocument(newText, document.languageId, document.version + 1)
+        }
+        val a = document.cursorAt(selStart.coerceIn(0, newText.length))
+        val b = document.cursorAt(selEnd.coerceIn(0, newText.length))
+        cursor = b
+        selection = if (a == b) null else Selection(a.line, a.col, b.line, b.col)
+    }
+
     public fun undo() { if (!readOnly) history.undo(document)?.let { document = it; selection = null; cursor = document.cursorAt(document.text.length) } }
     public fun redo() { if (!readOnly) history.redo(document)?.let { document = it; selection = null; cursor = document.cursorAt(document.text.length) } }
 }

@@ -21,3 +21,5 @@ internal class JniNativeBridge : NativeDocumentBridge {
         if (available && handle != 0L) NativeJni.freeDocument(handle)
     }
 }
+
+public actual fun nativeBridge(): NativeDocumentBridge = JniNativeBridge()

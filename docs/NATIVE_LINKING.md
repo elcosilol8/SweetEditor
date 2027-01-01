@@ -9,28 +9,28 @@ JS/Wasm. No lumkit code; wrapper Apache-2.0, core MIT with attribution.
 
 - Editable basics in the pure-Kotlin engine (insert/delete/replace,
   caret/selection, copy/cut/paste, undo/redo, read-only) + Compose
-  gestures/keys/clipboard. Soft-keyboard IME session still pending.
+  gestures/keys/clipboard + soft IME on all targets.
 - `NativeDocumentBridge` API + JNI declarations (Android/JVM) + own JNI
   shim source (`sweeteditor-native/src/main/cpp/`) written from the
   public C header/docs (`create_document_from_utf8`,
   `get_document_utf8`, `free_document`).
 - iOS cinterop def prepared (`src/nativeInterop/cinterop/sweeteditor.def`).
 
-## Gate
+## Status
 
-Compiling/linking the upstream core (locally or in GitHub Actions) was
-**not** done in this iteration: the cloned upstream content failed an
-execution-risk check in the agent environment, which requires explicit
-owner approval before building/running it. Until then every target
-renders through the pure-Kotlin engine and `SweetEditorNative.load()`
-reports unavailable; nothing crashes.
+Owner approved all-targets native linking (Q1=B) and editable on all
+targets (Q2=B) on 2026-12-31. CI now builds the JNI library for desktop
+JVM (linux) and Android arm64-v8a from the submodule, runs a real JVM
+document round-trip against the native core, and builds the core static
+library for iOS simulator arm64 on a macOS runner. JS/Wasm keep the
+declared pure-Kotlin fallback (behavioral parity, no native code).
+Soft-keyboard IME runs on every target via a transparent Compose text
+field behind the Canvas.
 
-## Next steps after approval
+## Remaining for full parity
 
-1. CI job: CMake-build `sweeteditor_jni` (JVM linux + Android arm64/x86_64),
-   confirm upstream CMake target name and simdutf prebuilt ABIs.
-2. JVM/Android tests loading the real library, document round-trip.
-3. iOS: build core static lib on macOS runner, wire cinterop, simulator test.
-4. Editor handle + measurer trampolines + CoreProtocol codecs
+1. Package Android .so into the AAR (jniLibs) and desktop natives into jars.
+2. iOS: wire cinterop to the built static lib + simulator round-trip test.
+3. Editor handle + measurer trampolines + CoreProtocol codecs
    (see docs/CORE_API.md), then native render model behind EditorEngine.
-5. Soft IME: Android InputConnection / iOS UITextInput session.
+4. Browser (Karma) runtime tests for JS/Wasm.

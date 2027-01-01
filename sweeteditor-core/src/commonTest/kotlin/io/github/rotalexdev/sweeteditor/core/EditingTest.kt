@@ -37,3 +37,15 @@ class EditingTest {
         assertEquals(Cursor(2, 1), s.cursor)
     }
 }
+// (external IME text covered below via EditingTest2)
+class EditingTest2 {
+    @Test fun externalTextFromIme() {
+        val s = SweetEditorState(EditorDocument("val x"))
+        s.applyExternalText("val xy = 2", 10, 10)
+        assertEquals("val xy = 2", s.document.text)
+        assertEquals(Cursor(0, 10), s.cursor)
+        s.applyExternalText("val xy = 2", 4, 6)
+        assertEquals("xy", s.selectedText())
+        s.undo(); assertEquals("val x", s.document.text)
+    }
+}

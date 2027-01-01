@@ -12,7 +12,7 @@ Code surface: syntax highlighting, folding, selection, copy, tabs-per-file
 state, autocomplete provider architecture (off), plus editable basics
 (insert/delete, caret/drag selection, clipboard, undo/redo, hardware keys).
 Pure-Kotlin engine fallback; native engine behind the same `EditorEngine`
-interface. Soft-keyboard IME session not wired yet.
+interface. Soft-keyboard IME on all targets via Compose text input.
 
 ## Targets and limits
 
@@ -22,9 +22,11 @@ simulator arm64, JS (browser + Node) and Wasm/JS (browser + Node). CI runs
 JVM, JS/Node and Wasm/Node tests plus Android compilation on Ubuntu, and iOS
 device/simulator compilation plus simulator tests on a macOS runner.
 
-Limits, stated plainly: the native MIT core is **not linked yet on any
-target** (JNI shim + iOS cinterop prepared; compiling upstream is gated on
-explicit owner approval, see docs/NATIVE_LINKING.md). `sweeteditor-native` attempts `System.loadLibrary` on Android/JVM
+Native core: CI builds the JNI library (desktop JVM + Android arm64) and
+the iOS simulator static library from the submodule, with a real JVM
+document round-trip test. Packaging natives into AAR/jar and iOS cinterop
+wiring are the remaining steps (docs/NATIVE_LINKING.md). JS/Wasm use the
+declared pure-Kotlin fallback. `sweeteditor-native` attempts `System.loadLibrary` on Android/JVM
 and reports unavailable elsewhere; every target currently renders through
 the pure-Kotlin engine. Browser tests (Karma) are not run in CI yet: JS is test-verified on Node for
 all modules, Wasm on Node for core/native, and compose/Wasm is

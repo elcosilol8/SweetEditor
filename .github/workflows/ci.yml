@@ -44,3 +44,59 @@ jobs:
           --stacktrace
       - name: iOS simulator tests (all modules)
         run: ./gradlew :sweeteditor-core:iosSimulatorArm64Test :sweeteditor-compose:iosSimulatorArm64Test :sweeteditor-native:iosSimulatorArm64Test --stacktrace
+  native:
+    name: Native core JNI (JVM linux + Android arm64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build JNI library (desktop JVM)
+        run: |
+          cmake -S sweeteditor-native/src/main/cpp -B build/native-jvm -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/native-jvm -j
+          find build/native-jvm -name "libsweeteditor_jni.so" -print
+      - name: JVM native round-trip test
+        env: { SWEETEDITOR_NATIVE: '1' }
+        run: |
+          export SWEETEDITOR_LIBDIR=$PWD/$(dirname $(find build/native-jvm -name "libsweeteditor_jni.so" | head -1))
+          echo "SWEETEDITOR_LIBDIR=$SWEETEDITOR_LIBDIR"
+          ./gradlew :sweeteditor-native:jvmTest --tests "*NativeRoundTripTest*" --stacktrace
+      - name: Build JNI library (Android arm64-v8a)
+        run: |
+          NDK=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
+          echo "NDK=$NDK"; test -n "$NDK"
+          cmake -S sweeteditor-native/src/main/cpp -B build/native-android \
+            -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/native-android -j
+          find build/native-android -name "libsweeteditor_jni.so" -exec file {} \;
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sweeteditor-native-libs
+          path: |
+            build/native-jvm/**/libsweeteditor_jni.so
+            build/native-android/**/libsweeteditor_jni.so
+          if-no-files-found: error
+  native-ios:
+    name: Native core static (iOS simulator arm64)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - name: Build core static library for iOS simulator
+        run: |
+          cmake -S external/SweetEditor -B build/native-ios \
+            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_SYSROOT=iphonesimulator -DCMAKE_BUILD_TYPE=Release \
+            -DSWEETEDITOR_BUILD_TESTS=OFF -DSWEETEDITOR_BUILD_ANDROID_JNI=OFF \
+            -DSWEETEDITOR_BUILD_WASM_C_ABI=OFF -DSWEETEDITOR_BUILD_WASM_EMBIND=OFF
+          cmake --build build/native-ios -j
+          find build/native-ios -name "*.a" -print
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sweeteditor-ios-static
+          path: build/native-ios/**/*.a
+          if-no-files-found: error
