@@ -66,7 +66,7 @@
   Myers diff in pure Kotlin, and `applyDecorations` forwards changes
   (with removed-line text) plus removed-side spans to the core on
   every target. `setDiff`/`clearDiff` drive it directly.
-- Sample runs on desktop JVM: `./gradlew :sample:run` opens
+- Sample runs on desktop JVM (verified in CI): `./gradlew :sample:run` opens
   `SampleApp` in a Compose Desktop window; CI verifies the entry
   point class and the `run` task. No Android launcher module yet.
 - Known limits, stated plainly: `lineNumbers`, `indentGuides`,
