@@ -382,7 +382,9 @@ public enum class DecorationBatchKind {
  * the core's enum ordinals / plain ints: wrap 0=NONE 1=CHAR_BREAK
  * 2=WORD_BREAK, fold arrows 0=AUTO 1=ALWAYS 2=HIDDEN, whitespace
  * 0=NONE 1=BOUNDARY 2=SELECTION 3=TRAILING 4=ALL, auto-indent
- * 0=NONE 1=KEEP_INDENT, booleans as 0/1, tab size as spaces per stop.
+ * 0=NONE 1=KEEP_INDENT, current line 0=BACKGROUND 1=BORDER 2=NONE,
+ * booleans as 0/1, tab size as spaces per stop. Prefer [applyOptions]
+ * with typed [EditorOptions] fields over driving kinds directly.
  */
 public enum class EditorOptionKind {
     WRAP_MODE,
@@ -790,9 +792,19 @@ public fun NativeEditorSession.applyDecorations(decorations: EditorDecorations) 
 }
 
 /**
- * Applies the live-settable [EditorOptions] fields to the core.
- * Create-time fields (touch slop, tap/long-press timeouts, undo stack
- * size, key-chord timeout) are encoded at session creation instead;
+ * Applies the live-settable [EditorOptions] fields to the core: every
+ * integer option kind, the float setters (scale, line spacing, content
+ * start padding) and the scrollbar config. This is the single wiring
+ * point for all targets — each platform session only dispatches the
+ * kinds to its core binding (JNI, cinterop or Emscripten).
+ *
+ * [EditorOptions] is the source of truth: re-applying overwrites any
+ * direct setter call made in between (for example `setScale`), so
+ * hosts that zoom drive [EditorOptions.scale] instead.
+ *
+ * Create-time fields (touch slop, tap/long-press timeouts, fling
+ * friction/velocities, undo stack size, key-chord timeout,
+ * reveal-selection-end) are encoded at session creation instead;
  * `lineNumbers`, `indentGuides` and `bracketMatching` have no core
  * setter and stay host-side declarations.
  */
@@ -806,6 +818,12 @@ public fun NativeEditorSession.applyOptions(options: EditorOptions) {
     setEditorOption(EditorOptionKind.GUTTER_VISIBLE, if (options.gutterVisible) 1 else 0)
     setEditorOption(EditorOptionKind.AUTO_INDENT, if (options.autoIndent) 1 else 0)
     setEditorOption(EditorOptionKind.INSERT_SPACES, if (options.insertSpaces) 1 else 0)
+    setEditorOption(EditorOptionKind.CURRENT_LINE_MODE, options.currentLineMode.ordinal)
+    setEditorOption(EditorOptionKind.SHOW_SPLIT_LINE, if (options.showSplitLine) 1 else 0)
+    setEditorOption(EditorOptionKind.BACKSPACE_UNINDENT, if (options.backspaceUnindent) 1 else 0)
+    setScale(options.scale)
+    setLineSpacing(options.lineSpacingAddPx, options.lineSpacingMultiplier)
+    setContentStartPadding(options.contentStartPaddingPx)
     setScrollbarConfig(encodeScrollbarConfig(options.scrollbarVisible))
 }
 
@@ -873,11 +891,11 @@ internal fun decodeRenderModelOrNull(bytes: ByteArray?): CoreRenderModel? {
 /**
  * Create-time `EditorOptions` payload, encoded little-endian in
  * header order: f32 touch_slop, i64 double_tap_timeout, i64
- * long_press_ms, f32 fling_friction=3.5, f32 fling_min_velocity=50,
- * f32 fling_max_velocity=8000 (fling has no host option yet), u64
- * max_undo_stack_size, i64 key_chord_timeout_ms, bool_u8
- * reveal_selection_end_on_select_all=false. Touch/undo/chord fields
- * come from [options]; defaults match the core's documented defaults.
+ * long_press_ms, f32 fling_friction, f32 fling_min_velocity, f32
+ * fling_max_velocity, u64 max_undo_stack_size, i64
+ * key_chord_timeout_ms, bool_u8 reveal_selection_end_on_select_all.
+ * Every field comes from [options]; the [EditorOptions] defaults match
+ * the core's documented defaults.
  *
  * Why encode explicitly instead of passing null: null-keeps-defaults is
  * only an observed implementation detail of the core, not a documented
@@ -896,11 +914,11 @@ internal fun encodeEditorOptions(options: EditorOptions): ByteArray {
     f32(options.touchSlop)
     i64(options.doubleTapTimeoutMs)
     i64(options.longPressMs)
-    f32(3.5f)
-    f32(50f)
-    f32(8000f)
+    f32(options.flingFriction)
+    f32(options.flingMinVelocity)
+    f32(options.flingMaxVelocity)
     i64(options.maxUndoStackSize.coerceAtLeast(0).toLong())
     i64(options.keyChordTimeoutMs)
-    out[pos] = 0
+    out[pos] = if (options.revealSelectionEndOnSelectAll) 1 else 0
     return out
 }

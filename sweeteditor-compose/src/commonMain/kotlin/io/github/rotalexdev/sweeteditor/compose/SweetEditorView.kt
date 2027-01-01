@@ -293,16 +293,18 @@ public fun SweetEditorView(
             ),
         ),
     )
-    // Commands mirror composition STATE only: document text still
-    // enters the core through the existing diff insert in
-    // onValueChange, so commit carries no text and nothing here may
-    // insert into the document a second time. Ranges are document
+    // IME is the sole text entry while a core session is live:
+    // composition begin/update carry the provisional text, commit
+    // carries the final text, and plain typing/deletion arrives as
+    // COMMIT_TEXT over the replaced range. Ranges are document
     // UTF-16 offsets (coordinateSpace 0), matching TextRange.
     fun sendImeComposition(
         active: NativeEditorSession,
         transition: ImeCompositionTransition,
         range: TextRange?,
         composingText: String,
+        plainRange: TextRange? = null,
+        plainText: String = "",
     ) {
         val id = imeSessionId ?: return
         val target = CoreImeOffsetRange(
@@ -320,17 +322,27 @@ public fun SweetEditorView(
             ImeCompositionTransition.UPDATE -> listOf(
                 command(IME_CMD_COMPOSITION_UPDATE, composingText),
             )
-            // Text was already applied by the diff insert; commit is a
-            // state marker with empty text, then finish clears the
-            // composition. Sending the committed text would double it.
             ImeCompositionTransition.COMMIT -> listOf(
-                command(IME_CMD_COMPOSITION_COMMIT, ""),
+                command(IME_CMD_COMPOSITION_COMMIT, composingText),
                 command(IME_CMD_COMPOSITION_FINISH, ""),
             )
             ImeCompositionTransition.FINISH -> listOf(
                 command(IME_CMD_COMPOSITION_FINISH, ""),
             )
-            ImeCompositionTransition.NONE -> return
+            ImeCompositionTransition.NONE -> {
+                if (plainRange == null) return
+                listOf(
+                    CoreImeCommand(
+                        kind = IME_CMD_COMPOSITION_COMMIT,
+                        targetRange = CoreImeOffsetRange(
+                            coordinateSpace = 0,
+                            startUtf16 = plainRange.start.toLong(),
+                            endUtf16 = plainRange.end.toLong(),
+                        ),
+                        text = plainText,
+                    ),
+                )
+            }
         }
         applyActionResult(active.imeApplyCommands(encodeImeCommandBatch(id, commands)))
     }
@@ -580,7 +592,20 @@ public fun SweetEditorView(
                                 return upto.count { it == '\n' } to
                                     (off - (upto.lastIndexOf('\n') + 1))
                             }
-                            if (v.text != old) {
+                            var plainRange: TextRange? = null
+                            var plainText = ""
+                            if (v.text != old && imeSessionId != null) {
+                                var pre = 0
+                                while (pre < minOf(old.length, v.text.length) &&
+                                    old[pre] == v.text[pre]
+                                ) pre++
+                                var suf = 0
+                                while (suf < minOf(old.length - pre, v.text.length - pre) &&
+                                    old[old.length - 1 - suf] == v.text[v.text.length - 1 - suf]
+                                ) suf++
+                                plainRange = TextRange(pre, old.length - suf)
+                                plainText = v.text.substring(pre, v.text.length - suf)
+                            } else if (v.text != old) {
                                 var pre = 0
                                 while (pre < minOf(old.length, v.text.length) &&
                                     old[pre] == v.text[pre]
@@ -600,13 +625,10 @@ public fun SweetEditorView(
                                 val (el, ec) = lineCol(v.selection.end)
                                 session.setSelection(sl, sc, el, ec)
                             }
-                            // Forward the composition transition to the
-                            // core IME session AFTER the diff insert
-                            // above: text enters the document exactly
-                            // once, through that diff; the IME commands
-                            // only mirror composition state (begin /
-                            // update / commit / finish) and must not
-                            // re-apply the text. See sendImeComposition.
+                            // With a live core IME session the commands
+                            // below are the only text entry (no diff
+                            // insert above); without one, the diff is
+                            // the fallback entry. See sendImeComposition.
                             val composingText = v.composition?.let { range ->
                                 v.text.substring(
                                     range.start.coerceIn(0, v.text.length),
@@ -627,7 +649,19 @@ public fun SweetEditorView(
                                 session,
                                 transition,
                                 transitionRange,
-                                composingText,
+                                if (transition == ImeCompositionTransition.COMMIT) {
+                                    plainText
+                                } else {
+                                    composingText
+                                },
+                                plainRange = if (
+                                    transition == ImeCompositionTransition.NONE
+                                ) {
+                                    plainRange
+                                } else {
+                                    null
+                                },
+                                plainText = plainText,
                             )
                             session.ensureCursorVisible()
                             syncNative(session)

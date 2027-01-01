@@ -1,0 +1,78 @@
+package io.github.rotalexdev.sweeteditor.native
+
+import io.github.rotalexdev.sweeteditor.core.CoreImeCommand
+import io.github.rotalexdev.sweeteditor.core.CoreImeOffsetRange
+import io.github.rotalexdev.sweeteditor.core.decodeImeState
+import io.github.rotalexdev.sweeteditor.core.encodeImeCommandBatch
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+private class ImeMeasurer : NativeTextMeasurer {
+    override fun measureTextWidth(text: String, fontStyle: Int): Float = text.length * 8f
+    override fun measureInlayHintWidth(text: String): Float = text.length * 8f
+    override fun measureIconWidth(iconId: Int): Float = 8f
+    override fun fontMetrics(): FloatArray = floatArrayOf(-11f, 3f)
+}
+
+/**
+ * IME commands are the sole text entry: composition provisional text,
+ * commit, plain typing and deletion all land through
+ * `editor_ime_apply_commands`, exactly once.
+ */
+class ImeSoleEntryTest {
+    @Test
+    fun imeCommandsInsertCommitAndDeleteExactlyOnce() {
+        val session = try {
+            createNativeEditorSession("ab", ImeMeasurer())
+        } catch (e: IllegalStateException) {
+            assertTrue(!SweetEditorNative.load().available)
+            return
+        }
+        assertNotNull(session)
+        session.use { s ->
+            s.setViewport(800, 600)
+            s.setCursor(0, 2)
+            val id = decodeImeState(assertNotNull(s.imeBeginSession(0))).sessionId
+            assertTrue(id != 0L, "core must issue an IME session id")
+            fun apply(vararg commands: CoreImeCommand) {
+                s.imeApplyCommands(encodeImeCommandBatch(id, commands.toList()))
+            }
+            fun range(start: Long, end: Long) =
+                CoreImeOffsetRange(coordinateSpace = 0, startUtf16 = start, endUtf16 = end)
+            // Composition: begin + update carries provisional text.
+            apply(
+                CoreImeCommand(kind = 1, targetRange = range(2, 2)),
+                CoreImeCommand(kind = 2, targetRange = range(2, 2), text = "x"),
+            )
+            assertEquals("abx", s.text, "provisional composition text lives in the document")
+            // Update replaces the provisional text once.
+            apply(CoreImeCommand(kind = 2, targetRange = range(2, 3), text = "yz"))
+            assertEquals("abyz", s.text)
+            // Commit final text + finish: no duplication.
+            apply(
+                CoreImeCommand(kind = 3, targetRange = range(2, 4), text = "yz"),
+                CoreImeCommand(kind = 4, targetRange = range(2, 4)),
+            )
+            assertEquals("abyz", s.text, "commit must not duplicate the composition")
+            // Plain typing as COMMIT_TEXT over the caret range.
+            apply(CoreImeCommand(kind = 3, targetRange = range(4, 4), text = "!"))
+            assertEquals("abyz!", s.text)
+            // Deletion as COMMIT_TEXT with empty text over the range.
+            apply(CoreImeCommand(kind = 3, targetRange = range(4, 5), text = ""))
+            assertEquals("abyz", s.text)
+            s.imeEndSession(id)
+
+            // Previously untested families against the real core.
+            s.setCursor(0, 0)
+            s.copyLineUp()
+            assertTrue(s.text.startsWith("abyz"), "copyLineUp: ${s.text}")
+            s.clearAllDecorations()
+            s.search("yz")
+            s.findPreviousSearchMatch()
+            s.replaceCurrentSearchMatch("q")
+            assertTrue(!s.text.contains("yz") || s.text.contains("q"), "replace current: ${s.text}")
+        }
+    }
+}

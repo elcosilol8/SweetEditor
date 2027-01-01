@@ -142,15 +142,23 @@ Hosts driving a session directly use `search(...)`,
 (`WhitespaceMode`), `renderLineBreaks`, `indentGuides`,
 `bracketMatching`, `scrollbarVisible`, `touchSlop`,
 `doubleTapTimeoutMs`, `longPressMs`, `maxUndoStackSize`,
-`keyChordTimeoutMs`. Set via `state.options`.
+`keyChordTimeoutMs`, `currentLineMode` (`CurrentLineMode`:
+BACKGROUND/BORDER/NONE), `showSplitLine`, `backspaceUnindent`,
+`scale`, `lineSpacingAddPx`, `lineSpacingMultiplier`,
+`contentStartPaddingPx`, `flingFriction`, `flingMinVelocity`,
+`flingMaxVelocity`, `revealSelectionEndOnSelectAll`. Set via
+`state.options`. Every core option setter has a field here.
 
 The view applies options to the core session (`applyOptions`):
 wrap mode, tab size, fold-arrow mode, whitespace rendering, line
-breaks, gutter sticky/visible, auto-indent, insert-spaces and
-scrollbar visibility are live setters. Create-time fields
-(`touchSlop`, `doubleTapTimeoutMs`, `longPressMs`,
-`maxUndoStackSize`, `keyChordTimeoutMs`) are encoded into the
-`create_editor` payload when the session is created from
+breaks, gutter sticky/visible, auto-indent, insert-spaces,
+current-line mode, split line, backspace-unindent, scale, line
+spacing, content-start padding and scrollbar visibility are live
+setters, on every target. Create-time fields (`touchSlop`,
+`doubleTapTimeoutMs`, `longPressMs`, `flingFriction`,
+`flingMinVelocity`, `flingMaxVelocity`, `maxUndoStackSize`,
+`keyChordTimeoutMs`, `revealSelectionEndOnSelectAll`) are encoded
+into the `create_editor` payload when the session is created from
 `state.options`, so changing them needs a new session. `lineNumbers`,
 `indentGuides` and `bracketMatching` have no core setter and remain
 host-side declarations (`bracketMatching` is read by

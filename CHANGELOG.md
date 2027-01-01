@@ -1,5 +1,14 @@
 # Changelog
 ## Unreleased
+- Options: every core option setter now has a host field on
+  `EditorOptions` — `currentLineMode` (new `CurrentLineMode`),
+  `showSplitLine`, `backspaceUnindent`, `scale`, `lineSpacingAddPx`,
+  `lineSpacingMultiplier` and `contentStartPaddingPx` are live setters
+  forwarded by `applyOptions` on all targets; `flingFriction`,
+  `flingMinVelocity`, `flingMaxVelocity` and
+  `revealSelectionEndOnSelectAll` join the create-time payload
+  (previously hardcoded to the core defaults, which remain the field
+  defaults).
 - Core coverage: 153 of the 155 non-Windows C API functions of the MIT
   core are now bound in the native session on every target (was 68);
   only `create_document_from_file` and `get_document_line_utf16` are

@@ -4,9 +4,22 @@ public enum class WrapMode { NONE, CHAR_BREAK, WORD_BREAK }
 public enum class FoldArrowMode { AUTO, ALWAYS, HIDDEN }
 public enum class WhitespaceMode { NONE, BOUNDARY, SELECTION, TRAILING, ALL }
 
+/** How the core marks the cursor line; ordinals are core wire values. */
+public enum class CurrentLineMode { BACKGROUND, BORDER, NONE }
+
 /**
  * Public editor options (immutable; copy to change). Mirrors the MIT core
  * option surface behaviorally. Defaults live in [SweetEditorDefaults].
+ *
+ * Every core option setter has a field here: the live setters are
+ * forwarded by `applyOptions` in sweeteditor-native, while the
+ * create-time fields ([touchSlop], [doubleTapTimeoutMs], [longPressMs],
+ * [flingFriction], [flingMinVelocity], [flingMaxVelocity],
+ * [maxUndoStackSize], [keyChordTimeoutMs],
+ * [revealSelectionEndOnSelectAll]) are encoded into the `create_editor`
+ * payload, so changing them needs a new session. [lineNumbers],
+ * [indentGuides] and [bracketMatching] have no core setter and stay
+ * host-side declarations.
  */
 public data class EditorOptions(
     public val wrapMode: WrapMode = WrapMode.NONE,
@@ -27,6 +40,31 @@ public data class EditorOptions(
     public val longPressMs: Long = 500,
     public val maxUndoStackSize: Int = 512,
     public val keyChordTimeoutMs: Long = 2000,
+    /** Cursor-line marking; live setter `editor_set_current_line_render_mode`. */
+    public val currentLineMode: CurrentLineMode = CurrentLineMode.BACKGROUND,
+    /** Gutter split line between line numbers and text; live setter. */
+    public val showSplitLine: Boolean = true,
+    /**
+     * Backspace in leading whitespace deletes one indent level instead
+     * of one character; live setter `editor_set_backspace_unindent`.
+     */
+    public val backspaceUnindent: Boolean = true,
+    /** Editor scale factor (1.0 = 100%); live float setter. */
+    public val scale: Float = 1f,
+    /** Extra line height in px, added after [lineSpacingMultiplier]. */
+    public val lineSpacingAddPx: Float = 0f,
+    /** Line height multiplier over the font height; live float setter. */
+    public val lineSpacingMultiplier: Float = 1f,
+    /** Padding in px between the gutter split line and the text start. */
+    public val contentStartPaddingPx: Float = 0f,
+    /** Create-time fling friction (core default 3.5). */
+    public val flingFriction: Float = 3.5f,
+    /** Create-time minimum fling velocity in px/s (core default 50). */
+    public val flingMinVelocity: Float = 50f,
+    /** Create-time maximum fling velocity in px/s (core default 8000). */
+    public val flingMaxVelocity: Float = 8000f,
+    /** Create-time: select-all reveals the selection end (core default false). */
+    public val revealSelectionEndOnSelectAll: Boolean = false,
 )
 
 /** Defaults object, Compose-style. */
