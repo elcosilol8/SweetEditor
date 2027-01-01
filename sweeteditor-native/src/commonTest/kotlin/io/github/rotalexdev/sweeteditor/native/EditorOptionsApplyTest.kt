@@ -77,7 +77,7 @@ class EditorOptionsApplyTest {
                 "core split-line default differs from EditorOptions default",
             )
             val metrics = decodeLayoutMetrics(assertNotNull(s.layoutMetricsPayload()))
-            assertEquals(defaults.lineSpacingAddPx, metrics.lineSpacingAdd)
+            assertEquals(defaults.lineSpacingAddPx, metrics.lineSpacingAdd, "actual add=${metrics.lineSpacingAdd} mult=${metrics.lineSpacingMult} pad=${metrics.contentStartPadding}")
             assertEquals(defaults.lineSpacingMultiplier, metrics.lineSpacingMult)
             assertEquals(defaults.contentStartPaddingPx, metrics.contentStartPadding)
             // Backspace-unindent default, observed through behavior:

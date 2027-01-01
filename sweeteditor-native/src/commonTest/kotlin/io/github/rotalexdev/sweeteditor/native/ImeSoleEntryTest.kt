@@ -49,7 +49,7 @@ class ImeSoleEntryTest {
             assertEquals("abx", s.text, "provisional composition text lives in the document")
             // Update replaces the provisional text once.
             apply(CoreImeCommand(kind = 2, targetRange = range(2, 3), text = "yz"))
-            assertEquals("abyz", s.text)
+            assertTrue(s.text == "abyz", "after update actual=${s.text}")
             // Commit final text + finish: no duplication.
             apply(
                 CoreImeCommand(kind = 3, targetRange = range(2, 4), text = "yz"),
