@@ -115,12 +115,12 @@ public fun expandSnippet(snippet: String): ExpandedSnippet {
                     val inner = snippet.substring(i + 2, close)
                     val num = inner.takeWhile { it.isDigit() }.toIntOrNull()
                     val def = inner.substringAfter(':', "")
-                    if (num != null) { stops.putIfAbsent(num, out.length); out.append(def); i = close + 1; continue }
+                    if (num != null) { if (num !in stops) stops[num] = out.length; out.append(def); i = close + 1; continue }
                 }
             } else {
                 var j = i + 1; while (j < snippet.length && snippet[j].isDigit()) j++
                 val num = snippet.substring(i + 1, j).toInt()
-                stops.putIfAbsent(num, out.length); i = j; continue
+                if (num !in stops) stops[num] = out.length; i = j; continue
             }
         }
         out.append(c); i++
