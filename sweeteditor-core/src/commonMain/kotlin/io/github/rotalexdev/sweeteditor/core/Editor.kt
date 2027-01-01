@@ -19,7 +19,6 @@ public data class RenderLine(val index: Int, val text: String, val spans: List<S
 public data class RenderModel(val lines: List<RenderLine>, val totalLines: Int)
 public fun interface SyntaxProvider { public fun spans(doc: EditorDocument): List<SyntaxSpan> }
 public fun interface FoldProvider { public fun folds(doc: EditorDocument): List<FoldRange> }
-public interface CompletionProvider { public val enabled: Boolean get() = false }
 public interface EditorEngine {
     public fun render(doc: EditorDocument, foldedStarts: Set<Int>): RenderModel
 }
@@ -158,4 +157,125 @@ public class SweetEditorState(public var document: EditorDocument, private val e
 
     public fun undo() { if (!readOnly) history.undo(document)?.let { document = it; selection = null; cursor = document.cursorAt(document.text.length) } }
     public fun redo() { if (!readOnly) history.redo(document)?.let { document = it; selection = null; cursor = document.cursorAt(document.text.length) } }
+
+    // ---- parity surface (gaps 1-20), pure-Kotlin on every target ----
+    public var options: EditorOptions = SweetEditorDefaults.options
+    public var decorations: EditorDecorations = EditorDecorations.Empty
+    public var extraCursors: List<Cursor> = emptyList()
+    public var imeComposition: IntRange? = null
+
+    public fun snapshot(): EditorUiState =
+        EditorUiState(document, cursor, selection, readOnly, canUndo, canRedo, decorations)
+
+    public fun foldAll() { foldedStarts = BraceFoldProvider.folds(document).map { it.startLine }.toSet() }
+    public fun unfoldAll() { foldedStarts = emptySet() }
+    public fun foldAt(line: Int) { foldedStarts = foldedStarts + line }
+    public fun unfoldAt(line: Int) { foldedStarts = foldedStarts - line }
+
+    /** Apply batch edits atomically (descending order), one undo step. */
+    public fun applyTextEdits(edits: List<TextEdit>) {
+        if (readOnly || edits.isEmpty()) return
+        var text = document.text
+        for (e in edits.sortedByDescending { it.start }) {
+            val s = e.start.coerceIn(0, text.length); val en = e.end.coerceIn(s, text.length)
+            text = text.substring(0, s) + e.newText + text.substring(en)
+        }
+        applyEdit(text, edits.maxOf { it.start + it.newText.length })
+    }
+
+    public fun duplicateLine() {
+        if (readOnly) return
+        val line = document.lines.getOrElse(cursor.line) { "" }
+        val off = document.offsetOf(cursor.line, line.length)
+        applyEdit(document.text.substring(0, off) + "\n" + line + document.text.substring(off), off + 1 + cursor.col)
+    }
+
+    public fun deleteLine() {
+        if (readOnly) return
+        val start = document.offsetOf(cursor.line, 0)
+        val end = if (cursor.line < document.lines.lastIndex) document.offsetOf(cursor.line + 1, 0) else document.text.length
+        applyEdit(document.text.removeRange(start, end), start)
+    }
+
+    /** Word range at caret (for double-tap / word ops). */
+    public fun wordRangeAt(line: Int, col: Int): Selection? {
+        val text = document.lines.getOrElse(line) { return null }
+        if (text.isEmpty()) return null
+        var s = col.coerceIn(0, text.length); var e = s
+        while (s > 0 && (text[s - 1].isLetterOrDigit() || text[s - 1] == '_')) s--
+        while (e < text.length && (text[e].isLetterOrDigit() || text[e] == '_')) e++
+        return if (s == e) null else Selection(line, s, line, e)
+    }
+
+    public fun selectWordAt(line: Int, col: Int) {
+        wordRangeAt(line, col)?.let { selection = it; cursor = Cursor(it.endLine, it.endCol) }
+    }
+
+    /** Matching bracket for caret, or null. */
+    public fun bracketMatch(): Pair<Cursor, Cursor>? {
+        if (!options.bracketMatching) return null
+        val pairs = mapOf('{' to '}', '(' to ')', '[' to ']')
+        val text = document.text; val off = caretOffset()
+        val idx = listOf(off, off - 1).firstOrNull { it in text.indices && (text[it] in pairs || text[it] in pairs.values) } ?: return null
+        val ch = text[idx]
+        if (ch in pairs) {
+            var depth = 0
+            for (i in idx until text.length) {
+                if (text[i] == ch) depth++ else if (text[i] == pairs[ch]) { depth--; if (depth == 0) return document.cursorAt(idx) to document.cursorAt(i) }
+            }
+        } else {
+            val open = pairs.entries.first { it.value == ch }.key; var depth = 0
+            for (i in idx downTo 0) {
+                if (text[i] == ch) depth++ else if (text[i] == open) { depth--; if (depth == 0) return document.cursorAt(i) to document.cursorAt(idx) }
+            }
+        }
+        return null
+    }
+
+    public fun search(query: String, ignoreCase: Boolean = false): List<SearchMatch> {
+        if (query.isEmpty()) return emptyList()
+        val out = mutableListOf<SearchMatch>(); var from = 0
+        while (true) {
+            val idx = document.text.indexOf(query, from, ignoreCase)
+            if (idx < 0) break
+            out.add(SearchMatch(idx, idx + query.length)); from = idx + query.length
+        }
+        return out
+    }
+
+    public fun replaceAll(query: String, replacement: String, ignoreCase: Boolean = false): Int {
+        val matches = search(query, ignoreCase)
+        applyTextEdits(matches.map { TextEdit(it.start, it.end, replacement) })
+        return matches.size
+    }
+
+    /** Current word prefix before caret + completion items from [provider]. */
+    public fun completions(provider: CompletionProvider, triggerChar: Char? = null): List<CompletionItem> {
+        if (!provider.enabled) return emptyList()
+        val line = document.lines.getOrElse(cursor.line) { "" }
+        var s = cursor.col.coerceIn(0, line.length)
+        while (s > 0 && (line[s - 1].isLetterOrDigit() || line[s - 1] == '_')) s--
+        val prefix = line.substring(s, cursor.col.coerceIn(0, line.length))
+        return provider.complete(CompletionContext(document, cursor, prefix, triggerChar))
+            .filter { it.label.startsWith(prefix, ignoreCase = true) }
+            .sortedBy { it.label.lowercase() }
+    }
+
+    /** Accept a completion: replace prefix, expand snippet tabstops. */
+    public fun acceptCompletion(item: CompletionItem) {
+        if (readOnly) return
+        val line = document.lines.getOrElse(cursor.line) { "" }
+        var s = cursor.col.coerceIn(0, line.length)
+        while (s > 0 && (line[s - 1].isLetterOrDigit() || line[s - 1] == '_')) s--
+        selection = Selection(cursor.line, s, cursor.line, cursor.col)
+        if (item.snippet) {
+            val expanded = expandSnippet(item.insertText)
+            val base = document.offsetOf(cursor.line, s)
+            insertText(expanded.text)
+            expanded.tabstops.firstOrNull()?.let { cursor = document.cursorAt(base + it) }
+        } else insertText(item.insertText)
+    }
+
+    public fun addCursorAt(line: Int, col: Int) { extraCursors = extraCursors + Cursor(line, col) }
+    public fun clearExtraCursors() { extraCursors = emptyList() }
 }

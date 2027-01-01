@@ -1,5 +1,12 @@
 package io.github.rotalexdev.sweeteditor.compose
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
@@ -39,6 +46,11 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
 import io.github.rotalexdev.sweeteditor.core.EditorClipboard
 import io.github.rotalexdev.sweeteditor.core.SweetEditorState
+import io.github.rotalexdev.sweeteditor.core.CompletionItem
+import io.github.rotalexdev.sweeteditor.core.CompletionProvider
+import io.github.rotalexdev.sweeteditor.core.DiagnosticSeverity
+import io.github.rotalexdev.sweeteditor.core.DiffKind
+import io.github.rotalexdev.sweeteditor.core.EditorLink
 import io.github.rotalexdev.sweeteditor.core.TokenKind
 
 public data class SweetEditorTheme(
@@ -64,6 +76,10 @@ public fun SweetEditorView(
     theme: SweetEditorTheme = SweetEditorTheme(),
     fontSizeSp: Float = 14f,
     editable: Boolean = false,
+    completionProvider: CompletionProvider? = null,
+    onLinkClick: ((EditorLink) -> Unit)? = null,
+    completionPopup: @Composable (List<CompletionItem>, (CompletionItem) -> Unit) -> Unit =
+        { items, onPick -> DefaultCompletionPopup(items, theme, onPick) },
 ) {
     val measurer = rememberTextMeasurer()
     var tick by remember { mutableIntStateOf(0) }
@@ -136,12 +152,19 @@ public fun SweetEditorView(
                     val col = ((offset.x - 64f * density) / charWidth).toInt().coerceIn(0, line.text.length)
                     return line.index to col
                 }
-                detectTapGestures { offset ->
+                detectTapGestures(
+                    onDoubleTap = { offset -> posAt(offset)?.let { (l, c) -> state.selectWordAt(l, c) }; bump() },
+                    onLongPress = { offset -> posAt(offset)?.let { (l, c) -> state.selectWordAt(l, c) }; bump() },
+                ) { offset ->
                     focusRequester.requestFocus()
                     val row = (offset.y / (lineHeight * density)).toInt()
                     val line = model.lines.getOrNull(row)
                     if (line != null && line.foldable && offset.x < 56f * density) state.toggleFold(line.index)
-                    else posAt(offset)?.let { (l, c) -> state.moveCursorTo(l, c) }
+                    else posAt(offset)?.let { (l, c) ->
+                        state.moveCursorTo(l, c)
+                        state.decorations.links.firstOrNull { it.line == l && c in it.start..it.end }
+                            ?.let { link -> onLinkClick?.invoke(link) }
+                    }
                     bump()
                 }
             }
@@ -181,11 +204,66 @@ public fun SweetEditorView(
                 val before = measurer.measure(line.text.substring(0, span.start), style).size.width
                 drawText(measurer.measure(sub, style.copy(color = theme.color(span.kind))), topLeft = Offset(64f * density + before, y))
             }
+            // decorations: diff bg, diagnostics, inlay, ghost, gutter
+            state.decorations.diff.firstOrNull { it.line == line.index }?.let { d ->
+                val col = when (d.kind) { DiffKind.ADDED -> Color(0x3306D6A0); DiffKind.REMOVED -> Color(0x33EF476F); DiffKind.CONTEXT -> Color.Transparent }
+                drawRect(col, topLeft = Offset(0f, y), size = Size(size.width, lineHeight * density))
+            }
+            for (diag in state.decorations.diagnostics.filter { it.line == line.index }) {
+                val col = when (diag.severity) { DiagnosticSeverity.ERROR -> Color(0xFFEF476F); DiagnosticSeverity.WARNING -> Color(0xFFFFC300); else -> Color(0xFF4CC9F0) }
+                val x1 = 64f * density + diag.start * charWidth; val x2 = 64f * density + diag.end.coerceAtLeast(diag.start + 1) * charWidth
+                drawLine(col, Offset(x1, y + lineHeight * density - 2f), Offset(x2, y + lineHeight * density - 2f), strokeWidth = 2f)
+                drawCircle(col, radius = 4f, center = Offset(56f * density, y + lineHeight * density / 2))
+            }
+            for (hint in state.decorations.inlayHints.filter { it.line == line.index }) {
+                drawText(measurer.measure(hint.text, style.copy(color = theme.gutter)),
+                    topLeft = Offset(64f * density + hint.col * charWidth, y))
+            }
+            for (ghost in state.decorations.ghostText.filter { it.line == line.index }) {
+                drawText(measurer.measure(ghost.text, style.copy(color = theme.gutter.copy(alpha = 0.6f))),
+                    topLeft = Offset(64f * density + ghost.col * charWidth, y))
+            }
+            if (state.options.indentGuides) {
+                val indent = line.text.takeWhile { it == ' ' }.length
+                for (g in 0 until indent / state.options.tabSize.coerceAtLeast(1)) {
+                    val x = 64f * density + g * state.options.tabSize * charWidth
+                    drawLine(theme.gutter.copy(alpha = 0.25f), Offset(x, y), Offset(x, y + lineHeight * density), strokeWidth = 1f)
+                }
+            }
             if (editable && state.cursor.line == line.index) {
                 val x = 64f * density + state.cursor.col * charWidth
                 drawLine(theme.cursor, Offset(x, y), Offset(x, y + lineHeight * density), strokeWidth = 2f)
             }
         }
     }
+    }
+    if (state.options.scrollbarVisible && model.totalLines > 0) {
+        Canvas(Modifier.fillMaxSize()) {
+            val thumbH = (size.height * model.lines.size / model.totalLines).coerceIn(24f, size.height)
+            drawRect(theme.gutter.copy(alpha = 0.5f),
+                topLeft = Offset(size.width - 6f, 0f), size = Size(4f, thumbH))
+        }
+    }
+    if (editable && completionProvider != null) {
+        val items = remember(state.document, state.cursor, tick) { state.completions(completionProvider) }
+        if (items.isNotEmpty()) {
+            Box(Modifier.offset(x = 64.dp, y = (state.cursor.line * lineHeight + lineHeight).dp)) {
+                completionPopup(items) { item -> state.acceptCompletion(item); bump() }
+            }
+        }
+    }
+}
+
+/** Default completion popup (slot-overridable in [SweetEditorView]). */
+@Composable
+public fun DefaultCompletionPopup(items: List<CompletionItem>, theme: SweetEditorTheme, onPick: (CompletionItem) -> Unit) {
+    Column(Modifier.background(theme.background).padding(4.dp)) {
+        items.take(8).forEach { item ->
+            BasicText(
+                text = item.label + (item.detail?.let { "  $it" } ?: ""),
+                style = TextStyle(color = theme.foreground, fontSize = 13.sp, fontFamily = FontFamily.Monospace),
+                modifier = Modifier.clickable { onPick(item) }.padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
     }
 }

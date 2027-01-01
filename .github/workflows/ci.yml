@@ -24,6 +24,8 @@ jobs:
       # (Karma) harness for runtime tests. Core/native run on Node.
       - name: Wasm tests on Node (core+native) + compose compile
         run: ./gradlew :sweeteditor-core:wasmJsNodeTest :sweeteditor-native:wasmJsNodeTest :sweeteditor-compose:compileTestKotlinWasmJs --stacktrace
+      - name: Publish to Maven local (packaging check, no remote publish)
+        run: ./gradlew publishToMavenLocal --stacktrace
       - name: Compile Android (all modules)
         run: ./gradlew :sweeteditor-core:compileAndroidMain :sweeteditor-compose:compileAndroidMain :sweeteditor-native:compileAndroidMain --stacktrace
   ios:
@@ -81,18 +83,18 @@ jobs:
             build/native-android/**/libsweeteditor_jni.so
           if-no-files-found: error
   native-ios:
-    name: Native core static (iOS simulator arm64)
+    name: Native core static (iOS device arm64)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
         with: { submodules: recursive }
-      - name: Build core static library for iOS simulator
+      - name: Build core static library for iOS device
         run: |
           cmake -S external/SweetEditor -B build/native-ios \
             -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DCMAKE_OSX_SYSROOT=iphonesimulator -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_BUILD_TYPE=Release \
             -DSWEETEDITOR_BUILD_TESTS=OFF -DSWEETEDITOR_BUILD_ANDROID_JNI=OFF \
-            -DSWEETEDITOR_BUILD_WASM_C_ABI=OFF -DSWEETEDITOR_BUILD_WASM_EMBIND=OFF
+            -DSWEETEDITOR_BUILD_WASM_C_ABI=OFF -DSWEETEDITOR_BUILD_WASM_EMBIND=OFF -DSWEETEDITOR_BUILD_SHARED=OFF
           cmake --build build/native-ios -j
           find build/native-ios -name "*.a" -print
       - uses: actions/upload-artifact@v4

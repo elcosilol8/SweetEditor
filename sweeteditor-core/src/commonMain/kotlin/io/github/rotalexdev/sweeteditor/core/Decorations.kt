@@ -1,0 +1,130 @@
+package io.github.rotalexdev.sweeteditor.core
+
+/** Span layers, mirroring the MIT core decoration layers (behavioral parity). */
+public enum class SpanLayer { SYNTAX, SEMANTIC, OVERLAY }
+
+/** A styled range on one line; [styleId] is host-registered. */
+public data class LayerSpan(
+    public val layer: SpanLayer,
+    public val line: Int,
+    public val start: Int,
+    public val end: Int,
+    public val styleId: Int,
+)
+
+public enum class DiagnosticSeverity { ERROR, WARNING, INFO, HINT }
+
+/** Host diagnostic: underline + gutter marker + message. */
+public data class Diagnostic(
+    public val line: Int,
+    public val start: Int,
+    public val end: Int,
+    public val severity: DiagnosticSeverity,
+    public val message: String,
+    public val source: String? = null,
+)
+
+/** Inline hint rendered at [col] without changing the document. */
+public data class InlayHint(
+    public val line: Int,
+    public val col: Int,
+    public val text: String,
+    public val kind: InlayKind = InlayKind.TYPE,
+)
+public enum class InlayKind { TYPE, PARAMETER, ICON }
+
+/** Ghost/phantom text (e.g. AI suggestion) rendered after [col], not in document. */
+public data class GhostText(public val line: Int, public val col: Int, public val text: String)
+
+/** CodeLens action rendered above [line]. */
+public data class CodeLens(public val line: Int, public val title: String, public val commandId: String)
+
+/** Clickable link range. */
+public data class EditorLink(public val line: Int, public val start: Int, public val end: Int, public val target: String)
+
+public enum class DiffKind { ADDED, REMOVED, CONTEXT }
+/** Diff presentation for one line. */
+public data class DiffLine(public val line: Int, public val kind: DiffKind)
+
+/** Gutter icon marker. */
+public data class GutterIcon(public val line: Int, public val iconId: Int, public val tooltip: String? = null)
+
+/** All host decorations, immutable snapshot (state hoisting friendly). */
+public data class EditorDecorations(
+    public val spans: List<LayerSpan> = emptyList(),
+    public val diagnostics: List<Diagnostic> = emptyList(),
+    public val inlayHints: List<InlayHint> = emptyList(),
+    public val ghostText: List<GhostText> = emptyList(),
+    public val codeLens: List<CodeLens> = emptyList(),
+    public val links: List<EditorLink> = emptyList(),
+    public val diff: List<DiffLine> = emptyList(),
+    public val gutterIcons: List<GutterIcon> = emptyList(),
+) {
+    public companion object { public val Empty: EditorDecorations = EditorDecorations() }
+}
+
+/** Completion item; [snippet] may contain $1..$n tabstops and $0 final stop. */
+public data class CompletionItem(
+    public val label: String,
+    public val insertText: String = label,
+    public val detail: String? = null,
+    public val kind: CompletionKind = CompletionKind.TEXT,
+    public val snippet: Boolean = false,
+)
+public enum class CompletionKind { TEXT, KEYWORD, FUNCTION, CLASS, PROPERTY, SNIPPET }
+
+/** Context handed to a [CompletionProvider]. */
+public data class CompletionContext(
+    public val document: EditorDocument,
+    public val cursor: Cursor,
+    public val prefix: String,
+    public val triggerChar: Char?,
+)
+
+/**
+ * Host completion provider. Return items for [CompletionContext.prefix];
+ * the editor filters/ranks and shows the popup. Disabled by default.
+ */
+public interface CompletionProvider {
+    public val enabled: Boolean get() = false
+    public val triggerChars: Set<Char> get() = setOf('.')
+    public fun complete(context: CompletionContext): List<CompletionItem> = emptyList()
+}
+
+/** Simple word-based provider, useful as a default/demo. */
+public class WordCompletionProvider(private val words: List<String>) : CompletionProvider {
+    override val enabled: Boolean = true
+    override fun complete(context: CompletionContext): List<CompletionItem> =
+        words.filter { it.startsWith(context.prefix) && it != context.prefix }
+            .map { CompletionItem(it) }
+}
+
+/** Expanded snippet: plain text plus tabstop offsets (UTF-16) in order. */
+public data class ExpandedSnippet(public val text: String, public val tabstops: List<Int>)
+
+/** Expand $1..$n / ${1:default} / $0 tabstops. Linked ranges share an index. */
+public fun expandSnippet(snippet: String): ExpandedSnippet {
+    val out = StringBuilder(); val stops = mutableMapOf<Int, Int>()
+    var i = 0
+    while (i < snippet.length) {
+        val c = snippet[i]
+        if (c == '$' && i + 1 < snippet.length && (snippet[i + 1].isDigit() || snippet[i + 1] == '{')) {
+            if (snippet[i + 1] == '{') {
+                val close = snippet.indexOf('}', i)
+                if (close > i) {
+                    val inner = snippet.substring(i + 2, close)
+                    val num = inner.takeWhile { it.isDigit() }.toIntOrNull()
+                    val def = inner.substringAfter(':', "")
+                    if (num != null) { stops.putIfAbsent(num, out.length); out.append(def); i = close + 1; continue }
+                }
+            } else {
+                var j = i + 1; while (j < snippet.length && snippet[j].isDigit()) j++
+                val num = snippet.substring(i + 1, j).toInt()
+                stops.putIfAbsent(num, out.length); i = j; continue
+            }
+        }
+        out.append(c); i++
+    }
+    val ordered = stops.entries.sortedWith(compareBy({ if (it.key == 0) Int.MAX_VALUE else it.key })).map { it.value }
+    return ExpandedSnippet(out.toString(), ordered)
+}

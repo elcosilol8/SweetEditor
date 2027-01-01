@@ -1,0 +1,14 @@
+# Public API surface (explicitApi enforced; update on intentional changes)
+core: EditorDocument, TokenKind, SyntaxSpan, FoldRange, Selection, RenderLine,
+  RenderModel, SyntaxProvider, FoldProvider, EditorEngine, KotlinEditorEngine,
+  BraceFoldProvider, BasicSyntaxProvider, SweetEditorState, Cursor,
+  EditorClipboard, InMemoryClipboard, EditorHistory, SpanLayer, LayerSpan,
+  DiagnosticSeverity, Diagnostic, InlayHint, InlayKind, GhostText, CodeLens,
+  EditorLink, DiffKind, DiffLine, GutterIcon, EditorDecorations,
+  CompletionItem, CompletionKind, CompletionContext, CompletionProvider,
+  WordCompletionProvider, ExpandedSnippet, expandSnippet, WrapMode,
+  FoldArrowMode, WhitespaceMode, EditorOptions, SweetEditorDefaults,
+  EditorTextMeasurer, MonospaceMeasurer, TextEdit, SearchMatch, EditorUiState
+compose: SweetEditorTheme, SweetEditorView, DefaultCompletionPopup
+native: NativeLoadResult, SweetEditorNative, NativeDocumentBridge,
+  UnavailableNativeBridge, nativeBridge
