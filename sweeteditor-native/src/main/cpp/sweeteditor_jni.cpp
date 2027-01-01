@@ -155,6 +155,43 @@ std::string jstringToUtf8(JNIEnv* env, jstring text) {
     return out;
 }
 
+
+// Standard UTF-8 (as the core returns) to a Java string.
+// NewStringUTF expects modified UTF-8 and would corrupt
+// supplementary characters, so decode by hand into UTF-16.
+jstring utf8ToJstring(JNIEnv* env, const char* text) {
+    if (text == nullptr) return nullptr;
+    std::vector<jchar> units;
+    const auto* bytes = reinterpret_cast<const uint8_t*>(text);
+    for (size_t i = 0; bytes[i] != 0;) {
+        uint32_t cp = bytes[i];
+        size_t length = 1;
+        if (cp >= 0xF0) { cp &= 0x07; length = 4; }
+        else if (cp >= 0xE0) { cp &= 0x0F; length = 3; }
+        else if (cp >= 0xC0) { cp &= 0x1F; length = 2; }
+        bool valid = true;
+        for (size_t k = 1; k < length; ++k) {
+            if ((bytes[i + k] & 0xC0) != 0x80) { valid = false; break; }
+            cp = (cp << 6) | (bytes[i + k] & 0x3F);
+        }
+        if (!valid) {  // Resync on the next byte, replacement char out.
+            units.push_back(0xFFFD);
+            ++i;
+            continue;
+        }
+        i += length;
+        if (cp >= 0x10000) {
+            cp -= 0x10000;
+            units.push_back(static_cast<jchar>(0xD800 + (cp >> 10)));
+            units.push_back(static_cast<jchar>(0xDC00 + (cp & 0x3FF)));
+        } else {
+            units.push_back(static_cast<jchar>(cp));
+        }
+    }
+    return env->NewString(units.empty() ? nullptr : units.data(),
+                          static_cast<jsize>(units.size()));
+}
+
 // Every mutating core call returns a heap EditorActionResult payload the
 // caller owns; this session surface does not decode it, so it is freed
 // exactly once here. Reading past out_size would be UB: the payload has
@@ -742,6 +779,13 @@ Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionSetEditorOption(
         case 6: freePayload(editor_set_gutter_visible(session->editor, value, &out_size)); break;
         case 7: freePayload(editor_set_auto_indent_mode(session->editor, value, &out_size)); break;
         case 8: freePayload(editor_set_insert_spaces(session->editor, value, &out_size)); break;
+        case 9:
+            freePayload(editor_set_current_line_render_mode(session->editor, value, &out_size));
+            break;
+        case 10: freePayload(editor_set_show_split_line(session->editor, value, &out_size)); break;
+        case 11:
+            freePayload(editor_set_backspace_unindent(session->editor, value, &out_size));
+            break;
         default: break;
     }
 }
@@ -839,6 +883,411 @@ Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionRenderModel(
     }
     free_binary_data(reinterpret_cast<intptr_t>(payload));
     return result;
+}
+
+// --- Dispatch primitives ----------------------------------------------------
+// Kind ordinals mirror the Kotlin enums in NativeEditorSession.kt
+// (EditorCommandKind / EditorFloatCommandKind /
+// EditorPayloadCommandKind / EditorTextCommandKind / EditorQueryKind);
+// append-only on both sides. Every command returns the core
+// EditorActionResult payload copied into a Java byte array (the core
+// buffer is freed exactly once); a null core payload, an unknown
+// kind, or a dead session returns null / 0 instead of crashing.
+
+jbyteArray payloadToJbyteArray(JNIEnv* env, const uint8_t* payload, size_t out_size) {
+    if (payload == nullptr) return nullptr;
+    jbyteArray result = env->NewByteArray(static_cast<jsize>(out_size));
+    if (result != nullptr && out_size > 0) {
+        env->SetByteArrayRegion(
+            result, 0, static_cast<jsize>(out_size),
+            reinterpret_cast<const jbyte*>(payload));
+    }
+    free_binary_data(reinterpret_cast<intptr_t>(payload));
+    return result;
+}
+
+// Decodes encodeCodePointPairsPayload bytes (LE u32 count, count u32
+// opens, count u32 closes) into the parallel UTF-32 arrays the core
+// pair setters take. Null/empty payload means an empty pair list;
+// malformed bytes return false so the caller no-ops.
+bool decodeCodePointPairs(
+    JNIEnv* env, jbyteArray payload,
+    std::vector<uint32_t>* opens, std::vector<uint32_t>* closes) {
+    opens->clear();
+    closes->clear();
+    if (payload == nullptr) return true;
+    const std::vector<uint8_t> bytes = byteArrayToVector(env, payload);
+    if (bytes.empty()) return true;
+    if (bytes.size() < 4) return false;
+    auto u32 = [&bytes](size_t offset) {
+        return static_cast<uint32_t>(bytes[offset]) |
+               (static_cast<uint32_t>(bytes[offset + 1]) << 8) |
+               (static_cast<uint32_t>(bytes[offset + 2]) << 16) |
+               (static_cast<uint32_t>(bytes[offset + 3]) << 24);
+    };
+    const uint32_t count = u32(0);
+    if (bytes.size() < 4 + 8 * static_cast<size_t>(count)) return false;
+    opens->reserve(count);
+    closes->reserve(count);
+    for (uint32_t i = 0; i < count; ++i) opens->push_back(u32(4 + 4 * i));
+    for (uint32_t i = 0; i < count; ++i) {
+        closes->push_back(u32(4 + 4 * static_cast<size_t>(count) + 4 * i));
+    }
+    return true;
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionEditorCommand(
+    JNIEnv* env, jobject /*thiz*/, jlong handle, jint kind,
+    jint a, jint b, jint c, jint d) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return nullptr;
+    ActiveGuard guard(session);
+    size_t out_size = 0;
+    const intptr_t editor = session->editor;
+    const uint8_t* payload = nullptr;
+    switch (kind) {
+        case 0:  // SCROLL_TO_LINE
+            payload = editor_scroll_to_line(
+                editor, nonNegative(a), static_cast<uint8_t>(b), &out_size);
+            break;
+        case 1:  // GOTO_POSITION
+            payload = editor_goto_position(
+                editor, nonNegative(a), nonNegative(b), &out_size);
+            break;
+        case 2: payload = editor_ensure_cursor_visible(editor, &out_size); break;
+        case 3: payload = editor_tick_animations(editor, &out_size); break;
+        case 4:  // UPDATE_POINTER_MODIFIERS
+            payload = editor_update_pointer_modifiers(
+                editor, static_cast<uint8_t>(a), &out_size);
+            break;
+        case 5: payload = editor_fold_at(editor, nonNegative(a), &out_size); break;
+        case 6: payload = editor_unfold_at(editor, nonNegative(a), &out_size); break;
+        case 7: payload = editor_fold_all(editor, &out_size); break;
+        case 8: payload = editor_unfold_all(editor, &out_size); break;
+        case 9: payload = editor_move_line_up(editor, &out_size); break;
+        case 10: payload = editor_move_line_down(editor, &out_size); break;
+        case 11: payload = editor_copy_line_up(editor, &out_size); break;
+        case 12: payload = editor_copy_line_down(editor, &out_size); break;
+        case 13: payload = editor_delete_line(editor, &out_size); break;
+        case 14: payload = editor_insert_line_above(editor, &out_size); break;
+        case 15: payload = editor_insert_line_below(editor, &out_size); break;
+        case 16:  // MOVE_CURSOR_TO_LINE_START
+            payload = editor_move_cursor_to_line_start(editor, a, &out_size);
+            break;
+        case 17:  // MOVE_CURSOR_TO_LINE_END
+            payload = editor_move_cursor_to_line_end(editor, a, &out_size);
+            break;
+        case 18: payload = editor_clear_highlights(editor, &out_size); break;
+        case 19: payload = editor_clear_document_highlights(editor, &out_size); break;
+        case 20: payload = editor_clear_guides(editor, &out_size); break;
+        case 21: payload = editor_clear_matched_brackets(editor, &out_size); break;
+        case 22:  // CLEAR_LINE_SPANS
+            payload = editor_clear_line_spans(
+                editor, nonNegative(a), static_cast<uint8_t>(b), &out_size);
+            break;
+        case 23: payload = editor_on_font_metrics_changed(editor, &out_size); break;
+        case 24: payload = editor_linked_editing_next(editor, &out_size); break;
+        case 25: payload = editor_linked_editing_prev(editor, &out_size); break;
+        case 26: payload = editor_cancel_linked_editing(editor, &out_size); break;
+        case 27:  // DELETE_TEXT
+            payload = editor_delete_text(
+                editor, nonNegative(a), nonNegative(b),
+                nonNegative(c), nonNegative(d), &out_size);
+            break;
+        case 28:  // SET_MATCHED_BRACKETS
+            payload = editor_set_matched_brackets(
+                editor, nonNegative(a), nonNegative(b),
+                nonNegative(c), nonNegative(d), &out_size);
+            break;
+        case 29:  // CLEAR_HIGHLIGHTS_LAYER
+            payload = editor_clear_highlights_layer(
+                editor, static_cast<uint8_t>(a), &out_size);
+            break;
+        default: return nullptr;
+    }
+    return payloadToJbyteArray(env, payload, out_size);
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionEditorFloatCommand(
+    JNIEnv* env, jobject /*thiz*/, jlong handle, jint kind, jfloat x, jfloat y) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return nullptr;
+    ActiveGuard guard(session);
+    size_t out_size = 0;
+    const intptr_t editor = session->editor;
+    const uint8_t* payload = nullptr;
+    switch (kind) {
+        case 0: payload = editor_set_scroll(editor, x, y, &out_size); break;
+        case 1: payload = editor_set_scale(editor, x, &out_size); break;
+        case 2: payload = editor_set_line_spacing(editor, x, y, &out_size); break;
+        case 3:
+            payload = editor_set_content_start_padding(editor, x, &out_size);
+            break;
+        default: return nullptr;
+    }
+    return payloadToJbyteArray(env, payload, out_size);
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionEditorPayloadCommand(
+    JNIEnv* env, jobject /*thiz*/, jlong handle, jint kind, jbyteArray payload_arg) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return nullptr;
+    const intptr_t editor = session->editor;
+    size_t out_size = 0;
+    const uint8_t* payload = nullptr;
+    if (kind == 22 || kind == 23) {  // SET_BRACKET_PAIRS / SET_AUTO_CLOSING_PAIRS
+        std::vector<uint32_t> opens;
+        std::vector<uint32_t> closes;
+        if (!decodeCodePointPairs(env, payload_arg, &opens, &closes)) return nullptr;
+        ActiveGuard guard(session);
+        payload = kind == 22
+            ? editor_set_bracket_pairs(
+                  editor, opens.empty() ? nullptr : opens.data(),
+                  closes.empty() ? nullptr : closes.data(), opens.size(), &out_size)
+            : editor_set_auto_closing_pairs(
+                  editor, opens.empty() ? nullptr : opens.data(),
+                  closes.empty() ? nullptr : closes.data(), opens.size(), &out_size);
+        return payloadToJbyteArray(env, payload, out_size);
+    }
+    const std::vector<uint8_t> bytes = byteArrayToVector(env, payload_arg);
+    const uint8_t* data = bytes.empty() ? nullptr : bytes.data();
+    const size_t size = bytes.size();
+    ActiveGuard guard(session);
+    switch (kind) {
+        case 0: payload = editor_handle_gesture_event(editor, data, size, &out_size); break;
+        case 1: payload = editor_set_keymap(editor, data, size, &out_size); break;
+        case 2: payload = editor_apply_text_edits(editor, data, size, &out_size); break;
+        case 3: payload = editor_start_linked_editing(editor, data, size, &out_size); break;
+        case 4: payload = editor_ime_apply_commands(editor, data, size, &out_size); break;
+        case 5:
+            payload = editor_ime_apply_text_updates(editor, data, size, &out_size);
+            break;
+        case 6: payload = editor_set_handle_config(editor, data, size, &out_size); break;
+        case 7:
+            payload = editor_set_editor_range_effect_styles(editor, data, size, &out_size);
+            break;
+        case 8: payload = editor_set_indent_guides(editor, data, size, &out_size); break;
+        case 9: payload = editor_set_bracket_guides(editor, data, size, &out_size); break;
+        case 10: payload = editor_set_flow_guides(editor, data, size, &out_size); break;
+        case 11:
+            payload = editor_set_separator_guides(editor, data, size, &out_size);
+            break;
+        case 12:
+            payload = editor_set_batch_line_document_highlights(
+                editor, data, size, &out_size);
+            break;
+        case 13:
+            payload = editor_set_line_document_highlights(editor, data, size, &out_size);
+            break;
+        case 14: payload = editor_set_line_spans(editor, data, size, &out_size); break;
+        case 15:
+            payload = editor_set_line_inlay_hints(editor, data, size, &out_size);
+            break;
+        case 16:
+            payload = editor_set_line_phantom_texts(editor, data, size, &out_size);
+            break;
+        case 17:
+            payload = editor_set_line_gutter_icons(editor, data, size, &out_size);
+            break;
+        case 18: payload = editor_set_line_codelens(editor, data, size, &out_size); break;
+        case 19: payload = editor_set_line_links(editor, data, size, &out_size); break;
+        case 20:
+            payload = editor_set_line_diagnostics(editor, data, size, &out_size);
+            break;
+        case 21:
+            payload = editor_register_batch_text_styles(editor, data, size, &out_size);
+            break;
+        default: return nullptr;
+    }
+    return payloadToJbyteArray(env, payload, out_size);
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionEditorTextCommand(
+    JNIEnv* env, jobject /*thiz*/, jlong handle, jint kind, jstring text,
+    jint a, jint b, jint c, jint d) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return nullptr;
+    // Only HANDLE_KEY_EVENT accepts null text (special keys); the
+    // other kinds treat null as empty text.
+    const bool has_text = text != nullptr;
+    const std::string utf8 = has_text ? jstringToUtf8(env, text) : std::string();
+    ActiveGuard guard(session);
+    size_t out_size = 0;
+    const intptr_t editor = session->editor;
+    const uint8_t* payload = nullptr;
+    switch (kind) {
+        case 0:  // REPLACE_TEXT
+            payload = editor_replace_text(
+                editor, nonNegative(a), nonNegative(b),
+                nonNegative(c), nonNegative(d), utf8.c_str(), &out_size);
+            break;
+        case 1:  // INSERT_SNIPPET
+            payload = editor_insert_snippet(editor, utf8.c_str(), &out_size);
+            break;
+        case 2:  // COMPUTE_DIFF
+            payload = editor_compute_diff(editor, utf8.c_str(), &out_size);
+            break;
+        case 3:  // HANDLE_KEY_EVENT
+            payload = editor_handle_key_event(
+                editor, static_cast<uint16_t>(a),
+                has_text ? utf8.c_str() : nullptr,
+                static_cast<uint8_t>(b), &out_size);
+            break;
+        default: return nullptr;
+    }
+    return payloadToJbyteArray(env, payload, out_size);
+}
+
+JNIEXPORT jint JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionEditorQueryInt(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jint kind, jint a, jint /*b*/) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return 0;
+    ActiveGuard guard(session);
+    const intptr_t editor = session->editor;
+    switch (kind) {
+        case 0: return editor_can_undo(editor);
+        case 1: return editor_can_redo(editor);
+        case 2: return editor_is_read_only(editor);
+        case 3: return editor_get_auto_indent_mode(editor);
+        case 4: return editor_is_line_visible(editor, nonNegative(a));
+        case 5: return editor_is_in_linked_editing(editor);
+        case 6:
+            return session->document == 0
+                ? 0
+                : static_cast<jint>(get_document_line_count(session->document));
+        default: return 0;
+    }
+}
+
+JNIEXPORT jstring JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionEditorQueryText(
+    JNIEnv* env, jobject /*thiz*/, jlong handle, jint kind, jint a, jint b) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return nullptr;
+    ActiveGuard guard(session);
+    const intptr_t editor = session->editor;
+    // Ownership differs per entry point (c_api.h): selected text and
+    // word-at-cursor are borrowed core buffers (no free documented),
+    // link target and document line are caller-owned (free_u8_string).
+    const char* borrowed = nullptr;
+    const char* owned = nullptr;
+    switch (kind) {
+        case 7: borrowed = editor_get_selected_text(editor); break;
+        case 8: borrowed = editor_get_word_at_cursor(editor); break;
+        case 9:
+            owned = editor_get_link_target_at(editor, nonNegative(a), nonNegative(b));
+            break;
+        case 10:
+            if (session->document != 0) {
+                owned = get_document_line_utf8(session->document, nonNegative(a));
+            }
+            break;
+        default: return nullptr;
+    }
+    const char* text = borrowed != nullptr ? borrowed : owned;
+    jstring result = utf8ToJstring(env, text);
+    if (owned != nullptr) free_u8_string(reinterpret_cast<intptr_t>(owned));
+    return result;
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionEditorQueryPayload(
+    JNIEnv* env, jobject /*thiz*/, jlong handle, jint kind,
+    jlong a, jlong b, jlong c, jlong d) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return nullptr;
+    ActiveGuard guard(session);
+    size_t out_size = 0;
+    const intptr_t editor = session->editor;
+    const uint8_t* payload = nullptr;
+    switch (kind) {
+        case 11: payload = editor_get_layout_metrics(editor, &out_size); break;
+        case 12: payload = editor_get_scroll_metrics(editor, &out_size); break;
+        case 13:  // IME_BEGIN_SESSION, a=mutation model
+            payload = editor_ime_begin_session(
+                editor, static_cast<int>(a), &out_size);
+            break;
+        case 14:  // IME_END_SESSION, a=session id
+            payload = editor_ime_end_session(
+                editor, static_cast<uint64_t>(a), &out_size);
+            break;
+        case 15:  // IME_STATE, a=session id
+            payload = editor_ime_get_state(
+                editor, static_cast<uint64_t>(a), &out_size);
+            break;
+        case 16:  // IME_CONTEXT, a=session id, b=source, c/d=UTF-16 slice
+            payload = editor_ime_get_context(
+                editor, static_cast<uint64_t>(a), static_cast<int>(b),
+                static_cast<int64_t>(c), static_cast<int64_t>(d), &out_size);
+            break;
+        default: return nullptr;
+    }
+    return payloadToJbyteArray(env, payload, out_size);
+}
+
+JNIEXPORT jfloatArray JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionEditorQueryFloats(
+    JNIEnv* env, jobject /*thiz*/, jlong handle, jint kind, jint a, jint b) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return nullptr;
+    ActiveGuard guard(session);
+    float x = 0.0f;
+    float y = 0.0f;
+    float height = 0.0f;
+    switch (kind) {
+        case 19:  // CURSOR_RECT
+            editor_get_cursor_rect(session->editor, &x, &y, &height);
+            break;
+        case 20:  // POSITION_RECT
+            editor_get_position_rect(
+                session->editor, nonNegative(a), nonNegative(b), &x, &y, &height);
+            break;
+        default: return nullptr;
+    }
+    jfloatArray result = env->NewFloatArray(3);
+    if (result == nullptr) return nullptr;
+    const jfloat values[3] = {x, y, height};
+    env->SetFloatArrayRegion(result, 0, 3, values);
+    return result;
+}
+
+JNIEXPORT jintArray JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionEditorQueryInts(
+    JNIEnv* env, jobject /*thiz*/, jlong handle, jint kind, jint /*a*/, jint /*b*/) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return nullptr;
+    ActiveGuard guard(session);
+    if (kind == 17) {  // VISIBLE_LINE_RANGE
+        int32_t start_line = 0;
+        int32_t end_line = -1;
+        editor_get_visible_line_range(session->editor, &start_line, &end_line);
+        jintArray result = env->NewIntArray(2);
+        if (result == nullptr) return nullptr;
+        const jint values[2] = {start_line, end_line};
+        env->SetIntArrayRegion(result, 0, 2, values);
+        return result;
+    }
+    if (kind == 18) {  // WORD_RANGE_AT_CURSOR
+        size_t start_line = 0;
+        size_t start_column = 0;
+        size_t end_line = 0;
+        size_t end_column = 0;
+        editor_get_word_range_at_cursor(
+            session->editor, &start_line, &start_column, &end_line, &end_column);
+        jintArray result = env->NewIntArray(4);
+        if (result == nullptr) return nullptr;
+        const jint values[4] = {
+            static_cast<jint>(start_line), static_cast<jint>(start_column),
+            static_cast<jint>(end_line), static_cast<jint>(end_column)};
+        env->SetIntArrayRegion(result, 0, 4, values);
+        return result;
+    }
+    return nullptr;
 }
 
 }  // extern "C"

@@ -184,6 +184,7 @@ private class WasmSweetEditorCoreModule(
         args.joinToString(",") { arg ->
             when (arg) {
                 is CoreArg.Num -> "number"
+                is CoreArg.Flt -> "number"
                 is CoreArg.Str -> "string"
             }
         }
@@ -199,6 +200,10 @@ private class WasmSweetEditorCoreModule(
         args.joinToString(",", "[", "]") { arg ->
             when (arg) {
                 is CoreArg.Num -> arg.value.toString()
+                // JSON has no NaN/Infinity; a non-finite float
+                // argument degrades to 0 instead of breaking the call.
+                is CoreArg.Flt ->
+                    if (arg.value.isFinite()) arg.value.toString() else "0"
                 is CoreArg.Str -> jsonString(arg.value)
             }
         }
@@ -250,6 +255,9 @@ private class WasmSweetEditorCoreModule(
     override fun setF32(ptr: Int, value: Float) {
         coreSetValue(module, ptr, value.toDouble(), "float")
     }
+
+    override fun getF32(ptr: Int): Float =
+        coreGetValue(module, ptr, "float").toFloat()
 
     override fun utf8ToString(ptr: Int): String = coreUtf8ToString(module, ptr)
 

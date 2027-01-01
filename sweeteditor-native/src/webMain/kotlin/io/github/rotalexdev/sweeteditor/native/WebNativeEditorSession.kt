@@ -362,6 +362,11 @@ internal class WebNativeEditorSession(
                 EditorOptionKind.GUTTER_VISIBLE -> "editor_set_gutter_visible"
                 EditorOptionKind.AUTO_INDENT -> "editor_set_auto_indent_mode"
                 EditorOptionKind.INSERT_SPACES -> "editor_set_insert_spaces"
+                EditorOptionKind.CURRENT_LINE_MODE ->
+                    "editor_set_current_line_render_mode"
+                EditorOptionKind.SHOW_SPLIT_LINE -> "editor_set_show_split_line"
+                EditorOptionKind.BACKSPACE_UNINDENT ->
+                    "editor_set_backspace_unindent"
             },
             CoreArg.Num(value),
         )
@@ -408,6 +413,379 @@ internal class WebNativeEditorSession(
         return decodeRenderModelOrNull(
             module.callPayload("editor_build_render_model", CoreArg.Num(editor)),
         )
+    }
+
+    // Dispatch primitives: kind ordinals are the Kotlin enums in
+    // NativeEditorSession.kt; closed sessions (editor == 0) return
+    // null/0 without calling into the freed core handles. Command
+    // results are the core EditorActionResult payload.
+
+    private fun commandPayload(name: String, vararg args: CoreArg): ByteArray? =
+        if (editor == 0) null else module.callPayload(name, CoreArg.Num(editor), *args)
+
+    override fun editorCommand(
+        kind: EditorCommandKind,
+        a: Int,
+        b: Int,
+        c: Int,
+        d: Int,
+    ): ByteArray? {
+        val line = CoreArg.Num(a.coerceAtLeast(0))
+        val column = CoreArg.Num(b.coerceAtLeast(0))
+        return when (kind) {
+            EditorCommandKind.SCROLL_TO_LINE ->
+                commandPayload("editor_scroll_to_line", line, CoreArg.Num(b))
+            EditorCommandKind.GOTO_POSITION ->
+                commandPayload("editor_goto_position", line, column)
+            EditorCommandKind.ENSURE_CURSOR_VISIBLE ->
+                commandPayload("editor_ensure_cursor_visible")
+            EditorCommandKind.TICK_ANIMATIONS ->
+                commandPayload("editor_tick_animations")
+            EditorCommandKind.UPDATE_POINTER_MODIFIERS ->
+                commandPayload("editor_update_pointer_modifiers", CoreArg.Num(a))
+            EditorCommandKind.FOLD_AT -> commandPayload("editor_fold_at", line)
+            EditorCommandKind.UNFOLD_AT -> commandPayload("editor_unfold_at", line)
+            EditorCommandKind.FOLD_ALL -> commandPayload("editor_fold_all")
+            EditorCommandKind.UNFOLD_ALL -> commandPayload("editor_unfold_all")
+            EditorCommandKind.MOVE_LINE_UP -> commandPayload("editor_move_line_up")
+            EditorCommandKind.MOVE_LINE_DOWN -> commandPayload("editor_move_line_down")
+            EditorCommandKind.COPY_LINE_UP -> commandPayload("editor_copy_line_up")
+            EditorCommandKind.COPY_LINE_DOWN -> commandPayload("editor_copy_line_down")
+            EditorCommandKind.DELETE_LINE -> commandPayload("editor_delete_line")
+            EditorCommandKind.INSERT_LINE_ABOVE ->
+                commandPayload("editor_insert_line_above")
+            EditorCommandKind.INSERT_LINE_BELOW ->
+                commandPayload("editor_insert_line_below")
+            EditorCommandKind.MOVE_CURSOR_TO_LINE_START ->
+                commandPayload("editor_move_cursor_to_line_start", CoreArg.Num(a))
+            EditorCommandKind.MOVE_CURSOR_TO_LINE_END ->
+                commandPayload("editor_move_cursor_to_line_end", CoreArg.Num(a))
+            EditorCommandKind.CLEAR_HIGHLIGHTS ->
+                commandPayload("editor_clear_highlights")
+            EditorCommandKind.CLEAR_DOCUMENT_HIGHLIGHTS ->
+                commandPayload("editor_clear_document_highlights")
+            EditorCommandKind.CLEAR_GUIDES -> commandPayload("editor_clear_guides")
+            EditorCommandKind.CLEAR_MATCHED_BRACKETS ->
+                commandPayload("editor_clear_matched_brackets")
+            EditorCommandKind.CLEAR_LINE_SPANS ->
+                commandPayload("editor_clear_line_spans", line, CoreArg.Num(b))
+            EditorCommandKind.ON_FONT_METRICS_CHANGED ->
+                commandPayload("editor_on_font_metrics_changed")
+            EditorCommandKind.LINKED_EDITING_NEXT ->
+                commandPayload("editor_linked_editing_next")
+            EditorCommandKind.LINKED_EDITING_PREV ->
+                commandPayload("editor_linked_editing_prev")
+            EditorCommandKind.CANCEL_LINKED_EDITING ->
+                commandPayload("editor_cancel_linked_editing")
+            EditorCommandKind.DELETE_TEXT -> commandPayload(
+                "editor_delete_text",
+                line,
+                column,
+                CoreArg.Num(c.coerceAtLeast(0)),
+                CoreArg.Num(d.coerceAtLeast(0)),
+            )
+            EditorCommandKind.SET_MATCHED_BRACKETS -> commandPayload(
+                "editor_set_matched_brackets",
+                line,
+                column,
+                CoreArg.Num(c.coerceAtLeast(0)),
+                CoreArg.Num(d.coerceAtLeast(0)),
+            )
+            EditorCommandKind.CLEAR_HIGHLIGHTS_LAYER ->
+                commandPayload("editor_clear_highlights_layer", CoreArg.Num(a))
+        }
+    }
+
+    override fun editorFloatCommand(
+        kind: EditorFloatCommandKind,
+        x: Float,
+        y: Float,
+    ): ByteArray? = when (kind) {
+        EditorFloatCommandKind.SET_SCROLL ->
+            commandPayload("editor_set_scroll", CoreArg.Flt(x), CoreArg.Flt(y))
+        EditorFloatCommandKind.SET_SCALE ->
+            commandPayload("editor_set_scale", CoreArg.Flt(x))
+        EditorFloatCommandKind.SET_LINE_SPACING ->
+            commandPayload("editor_set_line_spacing", CoreArg.Flt(x), CoreArg.Flt(y))
+        EditorFloatCommandKind.SET_CONTENT_START_PADDING ->
+            commandPayload("editor_set_content_start_padding", CoreArg.Flt(x))
+    }
+
+    override fun editorPayloadCommand(
+        kind: EditorPayloadCommandKind,
+        payload: ByteArray?,
+    ): ByteArray? {
+        if (editor == 0) return null
+        if (kind == EditorPayloadCommandKind.SET_BRACKET_PAIRS ||
+            kind == EditorPayloadCommandKind.SET_AUTO_CLOSING_PAIRS
+        ) {
+            // Pair payloads decode into parallel UTF-32 arrays;
+            // malformed bytes are a documented no-op.
+            val (opens, closes) = decodeCodePointPairsPayload(payload) ?: return null
+            val openPtr = writeCodePoints(opens)
+            val closePtr = writeCodePoints(closes)
+            try {
+                return commandPayload(
+                    if (kind == EditorPayloadCommandKind.SET_BRACKET_PAIRS) {
+                        "editor_set_bracket_pairs"
+                    } else {
+                        "editor_set_auto_closing_pairs"
+                    },
+                    CoreArg.Num(openPtr),
+                    CoreArg.Num(closePtr),
+                    CoreArg.Num(opens.size),
+                )
+            } finally {
+                if (openPtr != 0) module.free(openPtr)
+                if (closePtr != 0) module.free(closePtr)
+            }
+        }
+        return module.callPayloadBytes(
+            when (kind) {
+                EditorPayloadCommandKind.HANDLE_GESTURE_EVENT ->
+                    "editor_handle_gesture_event"
+                EditorPayloadCommandKind.SET_KEYMAP -> "editor_set_keymap"
+                EditorPayloadCommandKind.APPLY_TEXT_EDITS -> "editor_apply_text_edits"
+                EditorPayloadCommandKind.START_LINKED_EDITING ->
+                    "editor_start_linked_editing"
+                EditorPayloadCommandKind.IME_APPLY_COMMANDS ->
+                    "editor_ime_apply_commands"
+                EditorPayloadCommandKind.IME_APPLY_TEXT_UPDATES ->
+                    "editor_ime_apply_text_updates"
+                EditorPayloadCommandKind.SET_HANDLE_CONFIG ->
+                    "editor_set_handle_config"
+                EditorPayloadCommandKind.SET_RANGE_EFFECT_STYLES ->
+                    "editor_set_editor_range_effect_styles"
+                EditorPayloadCommandKind.SET_INDENT_GUIDES ->
+                    "editor_set_indent_guides"
+                EditorPayloadCommandKind.SET_BRACKET_GUIDES ->
+                    "editor_set_bracket_guides"
+                EditorPayloadCommandKind.SET_FLOW_GUIDES -> "editor_set_flow_guides"
+                EditorPayloadCommandKind.SET_SEPARATOR_GUIDES ->
+                    "editor_set_separator_guides"
+                EditorPayloadCommandKind.SET_BATCH_DOCUMENT_HIGHLIGHTS ->
+                    "editor_set_batch_line_document_highlights"
+                EditorPayloadCommandKind.SET_LINE_DOCUMENT_HIGHLIGHTS ->
+                    "editor_set_line_document_highlights"
+                EditorPayloadCommandKind.SET_LINE_SPANS -> "editor_set_line_spans"
+                EditorPayloadCommandKind.SET_LINE_INLAY_HINTS ->
+                    "editor_set_line_inlay_hints"
+                EditorPayloadCommandKind.SET_LINE_PHANTOM_TEXTS ->
+                    "editor_set_line_phantom_texts"
+                EditorPayloadCommandKind.SET_LINE_GUTTER_ICONS ->
+                    "editor_set_line_gutter_icons"
+                EditorPayloadCommandKind.SET_LINE_CODELENS ->
+                    "editor_set_line_codelens"
+                EditorPayloadCommandKind.SET_LINE_LINKS -> "editor_set_line_links"
+                EditorPayloadCommandKind.SET_LINE_DIAGNOSTICS ->
+                    "editor_set_line_diagnostics"
+                EditorPayloadCommandKind.REGISTER_BATCH_TEXT_STYLES ->
+                    "editor_register_batch_text_styles"
+                // Handled above; unreachable, kept for exhaustiveness.
+                EditorPayloadCommandKind.SET_BRACKET_PAIRS,
+                EditorPayloadCommandKind.SET_AUTO_CLOSING_PAIRS ->
+                    return null
+            },
+            editor,
+            payload ?: ByteArray(0),
+        )
+    }
+
+    /** UTF-32 code points into core memory; 0 for an empty list. Caller frees. */
+    private fun writeCodePoints(codePoints: IntArray): Int {
+        if (codePoints.isEmpty()) return 0
+        val ptr = module.malloc(codePoints.size * 4)
+        check(ptr != 0) { "SweetEditor core _malloc failed for bracket pairs" }
+        codePoints.forEachIndexed { index, cp -> module.setI32(ptr + index * 4, cp) }
+        return ptr
+    }
+
+    override fun editorTextCommand(
+        kind: EditorTextCommandKind,
+        text: String?,
+        a: Int,
+        b: Int,
+        c: Int,
+        d: Int,
+    ): ByteArray? = when (kind) {
+        // Only HANDLE_KEY_EVENT accepts null text (special keys, sent
+        // as a null char*); other kinds treat null as empty text.
+        EditorTextCommandKind.REPLACE_TEXT -> commandPayload(
+            "editor_replace_text",
+            CoreArg.Num(a.coerceAtLeast(0)),
+            CoreArg.Num(b.coerceAtLeast(0)),
+            CoreArg.Num(c.coerceAtLeast(0)),
+            CoreArg.Num(d.coerceAtLeast(0)),
+            CoreArg.Str(text ?: ""),
+        )
+        EditorTextCommandKind.INSERT_SNIPPET ->
+            commandPayload("editor_insert_snippet", CoreArg.Str(text ?: ""))
+        EditorTextCommandKind.COMPUTE_DIFF ->
+            commandPayload("editor_compute_diff", CoreArg.Str(text ?: ""))
+        EditorTextCommandKind.HANDLE_KEY_EVENT -> commandPayload(
+            "editor_handle_key_event",
+            CoreArg.Num(a),
+            if (text == null) CoreArg.Num(0) else CoreArg.Str(text),
+            CoreArg.Num(b),
+        )
+    }
+
+    override fun editorQueryInt(kind: EditorQueryKind, a: Int, b: Int): Int {
+        if (editor == 0) return 0
+        return when (kind) {
+            EditorQueryKind.CAN_UNDO ->
+                module.callInt("editor_can_undo", CoreArg.Num(editor))
+            EditorQueryKind.CAN_REDO ->
+                module.callInt("editor_can_redo", CoreArg.Num(editor))
+            EditorQueryKind.IS_READ_ONLY ->
+                module.callInt("editor_is_read_only", CoreArg.Num(editor))
+            EditorQueryKind.AUTO_INDENT_MODE ->
+                module.callInt("editor_get_auto_indent_mode", CoreArg.Num(editor))
+            EditorQueryKind.IS_LINE_VISIBLE -> module.callInt(
+                "editor_is_line_visible",
+                CoreArg.Num(editor),
+                CoreArg.Num(a.coerceAtLeast(0)),
+            )
+            EditorQueryKind.IS_IN_LINKED_EDITING ->
+                module.callInt("editor_is_in_linked_editing", CoreArg.Num(editor))
+            EditorQueryKind.DOCUMENT_LINE_COUNT ->
+                if (document == 0) {
+                    0
+                } else {
+                    module.callInt("get_document_line_count", CoreArg.Num(document))
+                }
+            else -> 0
+        }
+    }
+
+    override fun editorQueryText(kind: EditorQueryKind, a: Int, b: Int): String? {
+        if (editor == 0) return null
+        // Ownership differs per entry point (c_api.h): selected text
+        // and word-at-cursor are borrowed core buffers (no free
+        // documented), link target and document line are
+        // caller-owned (free_u8_string).
+        val (ptr, owned) = when (kind) {
+            EditorQueryKind.SELECTED_TEXT ->
+                module.callInt("editor_get_selected_text", CoreArg.Num(editor)) to false
+            EditorQueryKind.WORD_AT_CURSOR ->
+                module.callInt("editor_get_word_at_cursor", CoreArg.Num(editor)) to false
+            EditorQueryKind.LINK_TARGET_AT -> module.callInt(
+                "editor_get_link_target_at",
+                CoreArg.Num(editor),
+                CoreArg.Num(a.coerceAtLeast(0)),
+                CoreArg.Num(b.coerceAtLeast(0)),
+            ) to true
+            EditorQueryKind.DOCUMENT_LINE_TEXT ->
+                if (document == 0) {
+                    return null
+                } else {
+                    module.callInt(
+                        "get_document_line_utf8",
+                        CoreArg.Num(document),
+                        CoreArg.Num(a.coerceAtLeast(0)),
+                    ) to true
+                }
+            else -> return null
+        }
+        if (ptr == 0) return null
+        try {
+            return module.utf8ToString(ptr)
+        } finally {
+            if (owned) module.callVoid("free_u8_string", CoreArg.Num(ptr))
+        }
+    }
+
+    override fun editorQueryPayload(
+        kind: EditorQueryKind,
+        a: Long,
+        b: Long,
+        c: Long,
+        d: Long,
+    ): ByteArray? {
+        // 64-bit IME ids/offsets cross ccall as 32-bit numbers on
+        // wasm32 (see editorQueryPayload KDoc).
+        return when (kind) {
+            EditorQueryKind.LAYOUT_METRICS ->
+                commandPayload("editor_get_layout_metrics")
+            EditorQueryKind.SCROLL_METRICS ->
+                commandPayload("editor_get_scroll_metrics")
+            EditorQueryKind.IME_BEGIN_SESSION ->
+                commandPayload("editor_ime_begin_session", CoreArg.Num(a.toInt()))
+            EditorQueryKind.IME_END_SESSION ->
+                commandPayload("editor_ime_end_session", CoreArg.Num(a.toInt()))
+            EditorQueryKind.IME_STATE ->
+                commandPayload("editor_ime_get_state", CoreArg.Num(a.toInt()))
+            EditorQueryKind.IME_CONTEXT -> commandPayload(
+                "editor_ime_get_context",
+                CoreArg.Num(a.toInt()),
+                CoreArg.Num(b.toInt()),
+                CoreArg.Num(c.toInt()),
+                CoreArg.Num(d.toInt()),
+            )
+            else -> null
+        }
+    }
+
+    override fun editorQueryFloats(kind: EditorQueryKind, a: Int, b: Int): FloatArray? {
+        if (editor == 0) return null
+        val name = when (kind) {
+            EditorQueryKind.CURSOR_RECT -> "editor_get_cursor_rect"
+            EditorQueryKind.POSITION_RECT -> "editor_get_position_rect"
+            else -> return null
+        }
+        val out = module.malloc(12)
+        if (out == 0) return null
+        try {
+            for (i in 0 until 3) module.setF32(out + i * 4, 0f)
+            if (kind == EditorQueryKind.CURSOR_RECT) {
+                module.callVoid(
+                    name,
+                    CoreArg.Num(editor),
+                    CoreArg.Num(out),
+                    CoreArg.Num(out + 4),
+                    CoreArg.Num(out + 8),
+                )
+            } else {
+                module.callVoid(
+                    name,
+                    CoreArg.Num(editor),
+                    CoreArg.Num(a.coerceAtLeast(0)),
+                    CoreArg.Num(b.coerceAtLeast(0)),
+                    CoreArg.Num(out),
+                    CoreArg.Num(out + 4),
+                    CoreArg.Num(out + 8),
+                )
+            }
+            return FloatArray(3) { module.getF32(out + it * 4) }
+        } finally {
+            module.free(out)
+        }
+    }
+
+    override fun editorQueryInts(kind: EditorQueryKind, a: Int, b: Int): IntArray? {
+        if (editor == 0) return null
+        val count = when (kind) {
+            EditorQueryKind.VISIBLE_LINE_RANGE -> 2
+            EditorQueryKind.WORD_RANGE_AT_CURSOR -> 4
+            else -> return null
+        }
+        val out = module.malloc(count * 4)
+        if (out == 0) return null
+        try {
+            for (i in 0 until count) module.setI32(out + i * 4, if (i == 1) -1 else 0)
+            module.callVoid(
+                if (kind == EditorQueryKind.VISIBLE_LINE_RANGE) {
+                    "editor_get_visible_line_range"
+                } else {
+                    "editor_get_word_range_at_cursor"
+                },
+                CoreArg.Num(editor),
+                *Array(count) { CoreArg.Num(out + it * 4) },
+            )
+            return IntArray(count) { module.getI32(out + it * 4) }
+        } finally {
+            module.free(out)
+        }
     }
 
     override fun close() {

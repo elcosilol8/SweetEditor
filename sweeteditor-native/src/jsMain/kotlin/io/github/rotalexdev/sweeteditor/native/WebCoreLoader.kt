@@ -121,6 +121,7 @@ private class JsSweetEditorCoreModule(
         Array(args.size) { i ->
             when (args[i]) {
                 is CoreArg.Num -> "number"
+                is CoreArg.Flt -> "number"
                 is CoreArg.Str -> "string"
             }
         }
@@ -129,6 +130,7 @@ private class JsSweetEditorCoreModule(
         Array(args.size) { i ->
             when (val arg = args[i]) {
                 is CoreArg.Num -> arg.value
+                is CoreArg.Flt -> arg.value
                 is CoreArg.Str -> arg.value
             }
         }
@@ -156,6 +158,9 @@ private class JsSweetEditorCoreModule(
     override fun setF32(ptr: Int, value: Float) {
         module.setValue(ptr, value, "float")
     }
+
+    override fun getF32(ptr: Int): Float =
+        (module.getValue(ptr, "float") as Double).toFloat()
 
     override fun utf8ToString(ptr: Int): String = module.UTF8ToString(ptr) as String
 

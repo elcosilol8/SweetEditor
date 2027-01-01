@@ -1,5 +1,21 @@
 # Changelog
 ## Unreleased
+- Core coverage: 153 of the 155 non-Windows C API functions of the MIT
+  core are now bound in the native session on every target (was 68);
+  only `create_document_from_file` and `get_document_line_utf16` are
+  not. New dispatch primitives + typed extensions cover scroll,
+  gestures, animation ticks, IME sessions (command + text-update),
+  key events/keymap, text edits, line operations, linked editing,
+  guides, document highlights, single-line decorations, bracket /
+  auto-closing pairs and layout/scroll/IME queries. CoreProtocol
+  codecs for gesture/action-result/scroll+layout metrics/IME/keymap/
+  text-edits/linked/guides added in sweeteditor-core with golden tests.
+- View: mouse-wheel and read-only drag scroll through core gestures
+  (fling/scrollbar/edge-scroll in the core), selection-handle dragging,
+  drag magnifier, edge autoscroll, animation tick loop, and a COMMAND
+  IME session mirroring composition state (text still enters once via
+  the field diff). Behavior reimplemented from generic editor
+  conventions over the MIT core; no AGPL wrapper code used.
 - Breaking: the Kotlin engine is removed entirely — no fallback on any
   target. `EditorEngine`, `KotlinEditorEngine`, `RenderModel`,
   `RenderLine`, `SweetEditorState.render()` and its editing methods

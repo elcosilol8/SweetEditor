@@ -183,6 +183,101 @@ public interface NativeEditorSession : AutoCloseable {
     /** Raw `SearchState` payload, or null when closed. */
     public fun searchStatePayload(): ByteArray?
 
+    /**
+     * Low-level integer-argument command dispatch; prefer the typed
+     * extension functions in `NativeEditorCommands.kt`. Returns the
+     * core `EditorActionResult` payload, or null when closed or when
+     * the core rejects the call. Argument meaning per kind is
+     * documented on [EditorCommandKind]; unused arguments are ignored.
+     */
+    public fun editorCommand(
+        kind: EditorCommandKind,
+        a: Int = 0,
+        b: Int = 0,
+        c: Int = 0,
+        d: Int = 0,
+    ): ByteArray?
+
+    /**
+     * Low-level float-argument command dispatch ([EditorFloatCommandKind]);
+     * returns the `EditorActionResult` payload or null when closed.
+     */
+    public fun editorFloatCommand(
+        kind: EditorFloatCommandKind,
+        x: Float,
+        y: Float = 0f,
+    ): ByteArray?
+
+    /**
+     * Low-level CoreProtocol-payload command dispatch
+     * ([EditorPayloadCommandKind]); returns the `EditorActionResult`
+     * payload or null when closed/rejected. A null [payload] sends an
+     * empty payload, except for the bracket-pair kinds where it means
+     * an empty pair list (see [encodeCodePointPairsPayload]).
+     */
+    public fun editorPayloadCommand(
+        kind: EditorPayloadCommandKind,
+        payload: ByteArray?,
+    ): ByteArray?
+
+    /**
+     * Low-level text-argument command dispatch
+     * ([EditorTextCommandKind]); returns the `EditorActionResult`
+     * payload or null when closed/rejected. [text] may be null only
+     * for [EditorTextCommandKind.HANDLE_KEY_EVENT] (special keys).
+     */
+    public fun editorTextCommand(
+        kind: EditorTextCommandKind,
+        text: String?,
+        a: Int = 0,
+        b: Int = 0,
+        c: Int = 0,
+        d: Int = 0,
+    ): ByteArray?
+
+    /**
+     * Integer query dispatch ([EditorQueryKind]); kinds that are not
+     * integer queries, and closed sessions, return 0.
+     */
+    public fun editorQueryInt(kind: EditorQueryKind, a: Int = 0, b: Int = 0): Int
+
+    /**
+     * Text query dispatch ([EditorQueryKind]); kinds that are not
+     * text queries, and closed sessions, return null. An empty string
+     * is a real core answer (for example no link at the position).
+     */
+    public fun editorQueryText(kind: EditorQueryKind, a: Int = 0, b: Int = 0): String?
+
+    /**
+     * Payload query dispatch ([EditorQueryKind]); kinds that are not
+     * payload queries, and closed sessions, return null. Arguments
+     * are [Long] because IME session ids and UTF-16 offsets are
+     * 64-bit in the core; on JS/Wasm they cross `ccall` as 32-bit
+     * numbers, so ids/offsets beyond 2^31 are not representable there.
+     */
+    public fun editorQueryPayload(
+        kind: EditorQueryKind,
+        a: Long = 0,
+        b: Long = 0,
+        c: Long = 0,
+        d: Long = 0,
+    ): ByteArray?
+
+    /**
+     * Float-array query dispatch ([EditorQueryKind], rect queries
+     * return `[x, y, height]`); other kinds and closed sessions
+     * return null.
+     */
+    public fun editorQueryFloats(kind: EditorQueryKind, a: Int = 0, b: Int = 0): FloatArray?
+
+    /**
+     * Int-array query dispatch ([EditorQueryKind], range queries
+     * return `[startLine, startColumn, endLine, endColumn]`, the
+     * visible-line range returns `[startLine, endLine]`); other
+     * kinds and closed sessions return null.
+     */
+    public fun editorQueryInts(kind: EditorQueryKind, a: Int = 0, b: Int = 0): IntArray?
+
     /** Starts/replaces core search; matches highlight in the render model. */
     public fun search(
         pattern: String,
@@ -299,6 +394,307 @@ public enum class EditorOptionKind {
     GUTTER_VISIBLE,
     AUTO_INDENT,
     INSERT_SPACES,
+
+    // Appended after INSERT_SPACES; ordinals are wire values.
+    // Current-line render mode: 0=BACKGROUND, 1=BORDER, 2=NONE.
+    CURRENT_LINE_MODE,
+
+    // Gutter split line: 0=hide, non-zero=show.
+    SHOW_SPLIT_LINE,
+
+    // Backspace unindent: 0=disabled, non-zero=enabled.
+    BACKSPACE_UNINDENT,
+}
+
+/**
+ * Integer-argument editor commands dispatched by
+ * [NativeEditorSession.editorCommand]. Ordinals are wire values for
+ * the platform shims: append new commands, never reorder. Lines and
+ * columns are 0-based; negative values are clamped to 0 by the shims.
+ * Every command returns the core `EditorActionResult` payload.
+ */
+public enum class EditorCommandKind {
+    /** a=line, b=behavior (0=GOTO_TOP, 1=GOTO_CENTER, 2=GOTO_BOTTOM). */
+    SCROLL_TO_LINE,
+
+    /** a=line, b=column; scrolls and positions the cursor. */
+    GOTO_POSITION,
+
+    /** Scrolls just enough to keep the cursor visible. */
+    ENSURE_CURSOR_VISIBLE,
+
+    /** Advances core animations; schedule from the result flags. */
+    TICK_ANIMATIONS,
+
+    /** a=modifier flags (SHIFT=1, CTRL=2, ALT=4, META=8). */
+    UPDATE_POINTER_MODIFIERS,
+
+    /** a=line; folds the region containing it. */
+    FOLD_AT,
+
+    /** a=line; unfolds the region containing it. */
+    UNFOLD_AT,
+
+    /** Folds every fold region. */
+    FOLD_ALL,
+
+    /** Unfolds every fold region. */
+    UNFOLD_ALL,
+
+    /** Moves the current/selected lines up by one. */
+    MOVE_LINE_UP,
+
+    /** Moves the current/selected lines down by one. */
+    MOVE_LINE_DOWN,
+
+    /** Copies the current/selected lines upward. */
+    COPY_LINE_UP,
+
+    /** Copies the current/selected lines downward. */
+    COPY_LINE_DOWN,
+
+    /** Deletes the current/selected lines. */
+    DELETE_LINE,
+
+    /** Inserts an empty line above the current line. */
+    INSERT_LINE_ABOVE,
+
+    /** Inserts an empty line below the current line. */
+    INSERT_LINE_BELOW,
+
+    /** a=extendSelection (0/1). */
+    MOVE_CURSOR_TO_LINE_START,
+
+    /** a=extendSelection (0/1). */
+    MOVE_CURSOR_TO_LINE_END,
+
+    /** Clears all highlight spans in every layer. */
+    CLEAR_HIGHLIGHTS,
+
+    /** Clears all document-highlight ranges. */
+    CLEAR_DOCUMENT_HIGHLIGHTS,
+
+    /** Clears indent/bracket/flow/separator guides. */
+    CLEAR_GUIDES,
+
+    /** Clears the externally set bracket match. */
+    CLEAR_MATCHED_BRACKETS,
+
+    /** a=line, b=layer (0=SYNTAX, 1=SEMANTIC, 2=OVERLAY). */
+    CLEAR_LINE_SPANS,
+
+    /** Notifies the core that font metrics changed. */
+    ON_FONT_METRICS_CHANGED,
+
+    /** Linked editing: jump to the next tab stop. */
+    LINKED_EDITING_NEXT,
+
+    /** Linked editing: jump to the previous tab stop. */
+    LINKED_EDITING_PREV,
+
+    /** Cancels linked editing mode. */
+    CANCEL_LINKED_EDITING,
+
+    /** a=startLine, b=startColumn, c=endLine, d=endColumn. */
+    DELETE_TEXT,
+
+    /** a=openLine, b=openColumn, c=closeLine, d=closeColumn. */
+    SET_MATCHED_BRACKETS,
+
+    /** a=layer (0=SYNTAX, 1=SEMANTIC, 2=OVERLAY). */
+    CLEAR_HIGHLIGHTS_LAYER,
+}
+
+/**
+ * Float-argument editor commands dispatched by
+ * [NativeEditorSession.editorFloatCommand]. Ordinals are wire
+ * values: append only, never reorder.
+ */
+public enum class EditorFloatCommandKind {
+    /** x=scrollX, y=scrollY (clamped by the core). */
+    SET_SCROLL,
+
+    /** x=scale factor (1.0 = 100%). */
+    SET_SCALE,
+
+    /** x=extra spacing px (add), y=multiplier (mult). */
+    SET_LINE_SPACING,
+
+    /** x=padding px between gutter split and text start. */
+    SET_CONTENT_START_PADDING,
+}
+
+/**
+ * CoreProtocol-payload editor commands dispatched by
+ * [NativeEditorSession.editorPayloadCommand]. Ordinals are wire
+ * values: append only, never reorder. Payload layouts are the
+ * core's `Set*Payload`/`GestureEvent`/etc. encodings documented in
+ * `c_api.h`; the two pair kinds instead take
+ * [encodeCodePointPairsPayload] bytes, decoded by each shim into
+ * the core's parallel UTF-32 arrays.
+ */
+public enum class EditorPayloadCommandKind {
+    /** `GestureEvent` payload. */
+    HANDLE_GESTURE_EVENT,
+
+    /** `SetKeyMapPayload`. */
+    SET_KEYMAP,
+
+    /** `ApplyTextEditsPayload` (one undoable operation). */
+    APPLY_TEXT_EDITS,
+
+    /** `StartLinkedEditingPayload`. */
+    START_LINKED_EDITING,
+
+    /** IME command batch payload. */
+    IME_APPLY_COMMANDS,
+
+    /** IME text-update batch payload. */
+    IME_APPLY_TEXT_UPDATES,
+
+    /** `HandleConfig` payload (selection-handle hit areas). */
+    SET_HANDLE_CONFIG,
+
+    /** `EditorRangeEffectStyles` payload. */
+    SET_RANGE_EFFECT_STYLES,
+
+    /** `SetIndentGuidesPayload`. */
+    SET_INDENT_GUIDES,
+
+    /** `SetBracketGuidesPayload`. */
+    SET_BRACKET_GUIDES,
+
+    /** `SetFlowGuidesPayload`. */
+    SET_FLOW_GUIDES,
+
+    /** `SetSeparatorGuidesPayload`. */
+    SET_SEPARATOR_GUIDES,
+
+    /** `SetBatchLineDocumentHighlightsPayload`. */
+    SET_BATCH_DOCUMENT_HIGHLIGHTS,
+
+    /** `SetLineDocumentHighlightsPayload` (one line). */
+    SET_LINE_DOCUMENT_HIGHLIGHTS,
+
+    /** `SetLineSpansPayload` (one line, layer in payload). */
+    SET_LINE_SPANS,
+
+    /** `SetLineInlayHintsPayload` (one line). */
+    SET_LINE_INLAY_HINTS,
+
+    /** `SetLinePhantomTextsPayload` (one line). */
+    SET_LINE_PHANTOM_TEXTS,
+
+    /** `SetLineGutterIconsPayload` (one line). */
+    SET_LINE_GUTTER_ICONS,
+
+    /** `SetLineCodeLensPayload` (one line). */
+    SET_LINE_CODELENS,
+
+    /** `SetLineLinksPayload` (one line). */
+    SET_LINE_LINKS,
+
+    /** `SetLineDiagnosticsPayload` (one line). */
+    SET_LINE_DIAGNOSTICS,
+
+    /** `RegisterBatchTextStylesPayload`. */
+    REGISTER_BATCH_TEXT_STYLES,
+
+    /** Bracket pairs, [encodeCodePointPairsPayload] bytes. */
+    SET_BRACKET_PAIRS,
+
+    /** Auto-closing pairs, [encodeCodePointPairsPayload] bytes; empty disables. */
+    SET_AUTO_CLOSING_PAIRS,
+}
+
+/**
+ * Text-argument editor commands dispatched by
+ * [NativeEditorSession.editorTextCommand]. Ordinals are wire
+ * values: append only, never reorder.
+ */
+public enum class EditorTextCommandKind {
+    /** a=startLine, b=startColumn, c=endLine, d=endColumn, text=replacement. */
+    REPLACE_TEXT,
+
+    /** text=VSCode snippet template; enters linked editing. */
+    INSERT_SNIPPET,
+
+    /** text=original document text to diff against. */
+    COMPUTE_DIFF,
+
+    /** a=keyCode, b=modifier flags, text=input text or null for special keys. */
+    HANDLE_KEY_EVENT,
+}
+
+/**
+ * Editor queries dispatched by the `editorQuery*` primitives. One
+ * enum serves all five query shapes; each kind is valid for exactly
+ * one of them (noted per entry) and the others return 0/null.
+ * Ordinals are wire values: append only, never reorder.
+ */
+public enum class EditorQueryKind {
+    /** Int: 1 when undo is available. */
+    CAN_UNDO,
+
+    /** Int: 1 when redo is available. */
+    CAN_REDO,
+
+    /** Int: 1 when read-only. */
+    IS_READ_ONLY,
+
+    /** Int: 0=NONE, 1=KEEP_INDENT. */
+    AUTO_INDENT_MODE,
+
+    /** Int: a=line; 1 when visible (not hidden by folding). */
+    IS_LINE_VISIBLE,
+
+    /** Int: 1 when linked editing is active. */
+    IS_IN_LINKED_EDITING,
+
+    /** Int: total document line count. */
+    DOCUMENT_LINE_COUNT,
+
+    /** Text: selected text (empty when no selection). */
+    SELECTED_TEXT,
+
+    /** Text: word at cursor (empty when not on a word). */
+    WORD_AT_CURSOR,
+
+    /** Text: a=line, b=column; link target or empty string. */
+    LINK_TARGET_AT,
+
+    /** Text: a=line; that document line's text. */
+    DOCUMENT_LINE_TEXT,
+
+    /** Payload: `LayoutMetrics` CoreProtocol bytes. */
+    LAYOUT_METRICS,
+
+    /** Payload: `ScrollMetrics` CoreProtocol bytes. */
+    SCROLL_METRICS,
+
+    /** Payload: a=IME mutation model; returns `ImeState` bytes. */
+    IME_BEGIN_SESSION,
+
+    /** Payload: a=IME session id; ends the session (Finish). */
+    IME_END_SESSION,
+
+    /** Payload: a=IME session id; returns `ImeState` bytes. */
+    IME_STATE,
+
+    /** Payload: a=session id, b=source, c=startUtf16, d=lengthUtf16. */
+    IME_CONTEXT,
+
+    /** Ints: `[firstVisibleLine, lastVisibleLine]` (end -1 when empty). */
+    VISIBLE_LINE_RANGE,
+
+    /** Ints: `[startLine, startColumn, endLine, endColumn]` of the word at cursor. */
+    WORD_RANGE_AT_CURSOR,
+
+    /** Floats: `[x, y, height]` of the cursor rect in viewport coordinates. */
+    CURSOR_RECT,
+
+    /** Floats: a=line, b=column; `[x, y, height]` of that position. */
+    POSITION_RECT,
 }
 
 /**

@@ -33,6 +33,7 @@ internal interface SweetEditorCoreModule {
     fun getI8(ptr: Int): Int
     fun setI8(ptr: Int, value: Int)
     fun setF32(ptr: Int, value: Float)
+    fun getF32(ptr: Int): Float
     fun utf8ToString(ptr: Int): String
 
     /**
@@ -49,6 +50,9 @@ internal interface SweetEditorCoreModule {
 /** One C argument for [SweetEditorCoreModule.callInt]/`callVoid`. */
 internal sealed interface CoreArg {
     class Num(val value: Int) : CoreArg
+
+    /** Float C argument; `ccall` passes it as a JS number. */
+    class Flt(val value: Float) : CoreArg
     class Str(val value: String) : CoreArg
 }
 
@@ -110,10 +114,14 @@ internal fun SweetEditorCoreModule.callPayload(name: String, vararg args: CoreAr
 }
 
 /** Calls a payload-returning C function taking `(editor, data, size, out_size)`. */
-internal fun SweetEditorCoreModule.callPayloadBytes(name: String, editor: Int, payload: ByteArray) {
+internal fun SweetEditorCoreModule.callPayloadBytes(
+    name: String,
+    editor: Int,
+    payload: ByteArray,
+): ByteArray? {
     val ptr = writeBytes(payload)
     try {
-        callPayload(name, CoreArg.Num(editor), CoreArg.Num(ptr), CoreArg.Num(payload.size))
+        return callPayload(name, CoreArg.Num(editor), CoreArg.Num(ptr), CoreArg.Num(payload.size))
     } finally {
         free(ptr)
     }

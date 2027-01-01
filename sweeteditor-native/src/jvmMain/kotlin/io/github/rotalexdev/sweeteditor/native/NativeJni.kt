@@ -54,6 +54,27 @@ internal object NativeJni {
     external fun sessionSetRenderColors(handle: Long, payload: ByteArray)
     external fun sessionSearchAction(handle: Long, kind: Int, payload: ByteArray?)
     external fun sessionSearchState(handle: Long): ByteArray?
+    external fun sessionEditorCommand(
+        handle: Long, kind: Int, a: Int, b: Int, c: Int, d: Int,
+    ): ByteArray?
+    external fun sessionEditorFloatCommand(
+        handle: Long, kind: Int, x: Float, y: Float,
+    ): ByteArray?
+    external fun sessionEditorPayloadCommand(
+        handle: Long, kind: Int, payload: ByteArray?,
+    ): ByteArray?
+    external fun sessionEditorTextCommand(
+        handle: Long, kind: Int, text: String?, a: Int, b: Int, c: Int, d: Int,
+    ): ByteArray?
+    external fun sessionEditorQueryInt(handle: Long, kind: Int, a: Int, b: Int): Int
+    external fun sessionEditorQueryText(handle: Long, kind: Int, a: Int, b: Int): String?
+    external fun sessionEditorQueryPayload(
+        handle: Long, kind: Int, a: Long, b: Long, c: Long, d: Long,
+    ): ByteArray?
+    external fun sessionEditorQueryFloats(
+        handle: Long, kind: Int, a: Int, b: Int,
+    ): FloatArray?
+    external fun sessionEditorQueryInts(handle: Long, kind: Int, a: Int, b: Int): IntArray?
     external fun sessionRenderModel(handle: Long): ByteArray?
     external fun freeSession(handle: Long)
 }
@@ -188,6 +209,76 @@ internal class JniNativeEditorSession(private var handle: Long) : NativeEditorSe
 
     override fun searchStatePayload(): ByteArray? =
         if (handle != 0L) NativeJni.sessionSearchState(handle) else null
+
+    // Dispatch primitives: closed sessions never pass the freed
+    // handle back across JNI (no-op / 0 / null), mirroring every
+    // other entry point above.
+    override fun editorCommand(
+        kind: EditorCommandKind,
+        a: Int,
+        b: Int,
+        c: Int,
+        d: Int,
+    ): ByteArray? =
+        if (handle != 0L) NativeJni.sessionEditorCommand(handle, kind.ordinal, a, b, c, d)
+        else null
+
+    override fun editorFloatCommand(
+        kind: EditorFloatCommandKind,
+        x: Float,
+        y: Float,
+    ): ByteArray? =
+        if (handle != 0L) NativeJni.sessionEditorFloatCommand(handle, kind.ordinal, x, y)
+        else null
+
+    override fun editorPayloadCommand(
+        kind: EditorPayloadCommandKind,
+        payload: ByteArray?,
+    ): ByteArray? =
+        if (handle != 0L) NativeJni.sessionEditorPayloadCommand(handle, kind.ordinal, payload)
+        else null
+
+    override fun editorTextCommand(
+        kind: EditorTextCommandKind,
+        text: String?,
+        a: Int,
+        b: Int,
+        c: Int,
+        d: Int,
+    ): ByteArray? =
+        if (handle != 0L) {
+            NativeJni.sessionEditorTextCommand(handle, kind.ordinal, text, a, b, c, d)
+        } else {
+            null
+        }
+
+    override fun editorQueryInt(kind: EditorQueryKind, a: Int, b: Int): Int =
+        if (handle != 0L) NativeJni.sessionEditorQueryInt(handle, kind.ordinal, a, b) else 0
+
+    override fun editorQueryText(kind: EditorQueryKind, a: Int, b: Int): String? =
+        if (handle != 0L) NativeJni.sessionEditorQueryText(handle, kind.ordinal, a, b)
+        else null
+
+    override fun editorQueryPayload(
+        kind: EditorQueryKind,
+        a: Long,
+        b: Long,
+        c: Long,
+        d: Long,
+    ): ByteArray? =
+        if (handle != 0L) {
+            NativeJni.sessionEditorQueryPayload(handle, kind.ordinal, a, b, c, d)
+        } else {
+            null
+        }
+
+    override fun editorQueryFloats(kind: EditorQueryKind, a: Int, b: Int): FloatArray? =
+        if (handle != 0L) NativeJni.sessionEditorQueryFloats(handle, kind.ordinal, a, b)
+        else null
+
+    override fun editorQueryInts(kind: EditorQueryKind, a: Int, b: Int): IntArray? =
+        if (handle != 0L) NativeJni.sessionEditorQueryInts(handle, kind.ordinal, a, b)
+        else null
 
     override fun renderModel(): CoreRenderModel? =
         if (handle != 0L) decodeRenderModelOrNull(NativeJni.sessionRenderModel(handle)) else null

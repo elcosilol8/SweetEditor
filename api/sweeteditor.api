@@ -15,11 +15,31 @@ core: EditorDocument, TokenKind, SyntaxSpan, FoldRange, Selection,
   CoreScrollbar, CoreRenderModel, decodeCoreRenderModel,
   encodeBatchLineSpans, encodeFoldRegions, encodeDiffChanges,
   encodeBatchDiffLineSpans,
-  SearchOptions, SearchResult, ReplaceResult, SearchSession, searchSession
+  SearchOptions, SearchResult, ReplaceResult, SearchSession, searchSession,
+  CorePoint, CoreTextPosition, CoreTextRange, CoreTextChange, CoreHitTarget,
+  CoreEditorActionResult, CoreScrollMetrics, CoreLayoutMetrics,
+  CoreImeOffsetRange, CoreImeSelection, CoreImeCommand, CoreImeTextUpdateStep,
+  CoreImeState, CoreImeTextContext, CoreKeyChord, CoreKeyBinding, CoreTextEdit,
+  CoreTabStopGroup, CoreHandleHitArea, CoreHandleConfig, CoreRangeEffectStyle,
+  CoreEditorRangeEffectStyles, CoreDocumentHighlight, CoreIndentGuide,
+  CoreBracketGuide, CoreFlowGuide, CoreSeparatorGuide, CoreBatchTextStyle,
+  CoreCharPair, encodeGestureEvent, decodeEditorActionResult,
+  decodeScrollMetrics, decodeLayoutMetrics, encodeImeCommandBatch,
+  encodeImeTextUpdateBatch, decodeImeState, decodeImeTextContext, encodeKeymap,
+  encodeTextEdits, encodeStartLinkedEditing, encodeHandleConfig,
+  encodeRangeEffectStyles, encodeBatchDocumentHighlights,
+  encodeLineDocumentHighlights, encodeIndentGuides, encodeBracketGuides,
+  encodeFlowGuides, encodeSeparatorGuides, encodeLineSpans, encodeLineInlayHints,
+  encodeLineGhostText, encodeLineGutterIcons, encodeLineCodeLens, encodeLineLinks,
+  encodeLineDiagnostics, encodeBatchTextStyles, encodeCharPairs
 compose: SweetEditorTheme, SweetEditorView, DefaultCompletionPopup,
   CompletionPopup, SweetEditorSearchBar, sweetEditorThemeFromMaterialTheme
 native: NativeLoadResult, SweetEditorNative, NativeDocumentBridge,
   UnavailableNativeBridge, nativeBridge, NativeTextMeasurer,
   NativeEditorSession, SearchActionKind, DecorationBatchKind,
   EditorOptionKind, applyDecorations, applyOptions, setDiff, clearDiff,
-  createNativeEditorSession, preloadSweetEditorCore
+  createNativeEditorSession, preloadSweetEditorCore,
+  EditorCommandKind, EditorFloatCommandKind, EditorPayloadCommandKind,
+  EditorTextCommandKind, EditorQueryKind, encodeCodePointPairsPayload,
+  typed command/query extensions in NativeEditorCommands.kt
+  (scroll/gesture/IME/fold/line-ops/linked/queries)

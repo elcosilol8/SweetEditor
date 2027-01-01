@@ -5,6 +5,92 @@ package io.github.rotalexdev.sweeteditor.native
 import io.github.rotalexdev.sweeteditor.core.CoreRenderModel
 import io.github.rotalexdev.sweeteditor.core.EditorOptions
 import io.github.rotalexdev.sweeteditor.native.cinterop.editor_clear_all_decorations
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_apply_text_edits
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_cancel_linked_editing
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_can_redo
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_can_undo
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_clear_document_highlights
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_clear_guides
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_clear_highlights
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_clear_line_spans
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_clear_matched_brackets
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_compute_diff
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_copy_line_down
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_copy_line_up
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_delete_line
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_delete_text
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_ensure_cursor_visible
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_fold_all
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_fold_at
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_get_auto_indent_mode
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_get_cursor_rect
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_get_layout_metrics
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_get_link_target_at
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_get_position_rect
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_get_scroll_metrics
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_get_selected_text
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_get_visible_line_range
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_get_word_at_cursor
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_get_word_range_at_cursor
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_goto_position
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_handle_gesture_event
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_handle_key_event
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_ime_apply_commands
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_ime_apply_text_updates
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_ime_begin_session
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_ime_end_session
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_ime_get_context
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_ime_get_state
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_insert_line_above
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_insert_line_below
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_insert_snippet
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_is_in_linked_editing
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_is_line_visible
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_is_read_only
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_linked_editing_next
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_linked_editing_prev
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_move_cursor_to_line_end
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_move_cursor_to_line_start
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_move_line_down
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_move_line_up
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_on_font_metrics_changed
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_register_batch_text_styles
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_replace_text
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_scroll_to_line
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_auto_closing_pairs
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_backspace_unindent
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_batch_line_document_highlights
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_bracket_guides
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_bracket_pairs
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_content_start_padding
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_current_line_render_mode
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_editor_range_effect_styles
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_flow_guides
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_handle_config
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_indent_guides
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_keymap
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_line_codelens
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_line_diagnostics
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_line_document_highlights
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_line_gutter_icons
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_line_inlay_hints
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_line_links
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_line_phantom_texts
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_line_spacing
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_line_spans
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_matched_brackets
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_scale
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_scroll
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_separator_guides
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_show_split_line
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_start_linked_editing
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_tick_animations
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_unfold_all
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_unfold_at
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_update_pointer_modifiers
+import io.github.rotalexdev.sweeteditor.native.cinterop.free_u8_string
+import io.github.rotalexdev.sweeteditor.native.cinterop.get_document_line_count
+import io.github.rotalexdev.sweeteditor.native.cinterop.get_document_line_utf8
 import io.github.rotalexdev.sweeteditor.native.cinterop.editor_clear_diff
 import io.github.rotalexdev.sweeteditor.native.cinterop.editor_clear_codelens
 import io.github.rotalexdev.sweeteditor.native.cinterop.editor_clear_diagnostics
@@ -70,7 +156,10 @@ import io.github.rotalexdev.sweeteditor.native.cinterop.free_editor
 import io.github.rotalexdev.sweeteditor.native.cinterop.free_u16_string
 import io.github.rotalexdev.sweeteditor.native.cinterop.get_document_utf16
 import io.github.rotalexdev.sweeteditor.native.cinterop.text_measurer_t
+import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.CPointer
+import kotlinx.cinterop.IntVar
+import kotlinx.cinterop.UIntVar
 import kotlinx.cinterop.FloatVar
 import kotlinx.cinterop.StableRef
 import kotlinx.cinterop.UByteVar
@@ -90,6 +179,7 @@ import kotlinx.cinterop.readValue
 import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.set
 import kotlinx.cinterop.staticCFunction
+import kotlinx.cinterop.toKString
 import kotlinx.cinterop.toLong
 import kotlinx.cinterop.usePinned
 
@@ -414,6 +504,12 @@ internal class IosNativeEditorSession(
                     editor_set_auto_indent_mode(editor, value, out.reinterpret())
                 EditorOptionKind.INSERT_SPACES ->
                     editor_set_insert_spaces(editor, value, out.reinterpret())
+                EditorOptionKind.CURRENT_LINE_MODE ->
+                    editor_set_current_line_render_mode(editor, value, out.reinterpret())
+                EditorOptionKind.SHOW_SPLIT_LINE ->
+                    editor_set_show_split_line(editor, value, out.reinterpret())
+                EditorOptionKind.BACKSPACE_UNINDENT ->
+                    editor_set_backspace_unindent(editor, value, out.reinterpret())
             }
         }
     }
@@ -463,6 +559,438 @@ internal class IosNativeEditorSession(
                 val copy = ByteArray(size) { index -> payload[index].toByte() }
                 free_binary_data(payload.toLong())
                 copy
+            }
+        }
+    }
+
+
+    // Dispatch primitives: kind ordinals are the Kotlin enums in
+    // NativeEditorSession.kt; closed sessions return null/0 without
+    // touching the freed handles, mirroring every entry point above.
+    // Command results are the core EditorActionResult payload copied
+    // out and freed exactly once.
+
+    private inline fun actionBytes(
+        call: (CPointer<ULongVar>) -> CPointer<UByteVar>?,
+    ): ByteArray? {
+        if (closed) return null
+        return withActive {
+            memScoped {
+                val outSize = alloc<ULongVar>()
+                val payload = call(outSize.ptr) ?: return@memScoped null
+                val size = outSize.value.toInt()
+                val copy = ByteArray(size) { index -> payload[index].toByte() }
+                free_binary_data(payload.toLong())
+                copy
+            }
+        }
+    }
+
+    private inline fun payloadBytes(
+        payload: ByteArray?,
+        call: (CPointer<UByteVar>?, ULong, CPointer<ULongVar>) -> CPointer<UByteVar>?,
+    ): ByteArray? {
+        if (closed) return null
+        val bytes = payload ?: ByteArray(0)
+        return withActive {
+            memScoped {
+                val outSize = alloc<ULongVar>()
+                val result = if (bytes.isEmpty()) {
+                    call(null, 0u, outSize.ptr)
+                } else {
+                    bytes.usePinned { pinned ->
+                        call(
+                            pinned.addressOf(0).reinterpret<UByteVar>(),
+                            bytes.size.toULong(),
+                            outSize.ptr,
+                        )
+                    }
+                } ?: return@memScoped null
+                val size = outSize.value.toInt()
+                val copy = ByteArray(size) { index -> result[index].toByte() }
+                free_binary_data(result.toLong())
+                copy
+            }
+        }
+    }
+
+    override fun editorCommand(
+        kind: EditorCommandKind,
+        a: Int,
+        b: Int,
+        c: Int,
+        d: Int,
+    ): ByteArray? = actionBytes { out ->
+        val line = a.coerceAtLeast(0).toULong()
+        val column = b.coerceAtLeast(0).toULong()
+        when (kind) {
+            EditorCommandKind.SCROLL_TO_LINE ->
+                editor_scroll_to_line(editor, line, b.toUByte(), out.reinterpret())
+            EditorCommandKind.GOTO_POSITION ->
+                editor_goto_position(editor, line, column, out.reinterpret())
+            EditorCommandKind.ENSURE_CURSOR_VISIBLE ->
+                editor_ensure_cursor_visible(editor, out.reinterpret())
+            EditorCommandKind.TICK_ANIMATIONS ->
+                editor_tick_animations(editor, out.reinterpret())
+            EditorCommandKind.UPDATE_POINTER_MODIFIERS ->
+                editor_update_pointer_modifiers(editor, a.toUByte(), out.reinterpret())
+            EditorCommandKind.FOLD_AT ->
+                editor_fold_at(editor, line, out.reinterpret())
+            EditorCommandKind.UNFOLD_AT ->
+                editor_unfold_at(editor, line, out.reinterpret())
+            EditorCommandKind.FOLD_ALL -> editor_fold_all(editor, out.reinterpret())
+            EditorCommandKind.UNFOLD_ALL -> editor_unfold_all(editor, out.reinterpret())
+            EditorCommandKind.MOVE_LINE_UP -> editor_move_line_up(editor, out.reinterpret())
+            EditorCommandKind.MOVE_LINE_DOWN ->
+                editor_move_line_down(editor, out.reinterpret())
+            EditorCommandKind.COPY_LINE_UP -> editor_copy_line_up(editor, out.reinterpret())
+            EditorCommandKind.COPY_LINE_DOWN ->
+                editor_copy_line_down(editor, out.reinterpret())
+            EditorCommandKind.DELETE_LINE -> editor_delete_line(editor, out.reinterpret())
+            EditorCommandKind.INSERT_LINE_ABOVE ->
+                editor_insert_line_above(editor, out.reinterpret())
+            EditorCommandKind.INSERT_LINE_BELOW ->
+                editor_insert_line_below(editor, out.reinterpret())
+            EditorCommandKind.MOVE_CURSOR_TO_LINE_START ->
+                editor_move_cursor_to_line_start(editor, a, out.reinterpret())
+            EditorCommandKind.MOVE_CURSOR_TO_LINE_END ->
+                editor_move_cursor_to_line_end(editor, a, out.reinterpret())
+            EditorCommandKind.CLEAR_HIGHLIGHTS ->
+                editor_clear_highlights(editor, out.reinterpret())
+            EditorCommandKind.CLEAR_DOCUMENT_HIGHLIGHTS ->
+                editor_clear_document_highlights(editor, out.reinterpret())
+            EditorCommandKind.CLEAR_GUIDES -> editor_clear_guides(editor, out.reinterpret())
+            EditorCommandKind.CLEAR_MATCHED_BRACKETS ->
+                editor_clear_matched_brackets(editor, out.reinterpret())
+            EditorCommandKind.CLEAR_LINE_SPANS ->
+                editor_clear_line_spans(editor, line, b.toUByte(), out.reinterpret())
+            EditorCommandKind.ON_FONT_METRICS_CHANGED ->
+                editor_on_font_metrics_changed(editor, out.reinterpret())
+            EditorCommandKind.LINKED_EDITING_NEXT ->
+                editor_linked_editing_next(editor, out.reinterpret())
+            EditorCommandKind.LINKED_EDITING_PREV ->
+                editor_linked_editing_prev(editor, out.reinterpret())
+            EditorCommandKind.CANCEL_LINKED_EDITING ->
+                editor_cancel_linked_editing(editor, out.reinterpret())
+            EditorCommandKind.DELETE_TEXT -> editor_delete_text(
+                editor,
+                line,
+                column,
+                c.coerceAtLeast(0).toULong(),
+                d.coerceAtLeast(0).toULong(),
+                out.reinterpret(),
+            )
+            EditorCommandKind.SET_MATCHED_BRACKETS -> editor_set_matched_brackets(
+                editor,
+                line,
+                column,
+                c.coerceAtLeast(0).toULong(),
+                d.coerceAtLeast(0).toULong(),
+                out.reinterpret(),
+            )
+            EditorCommandKind.CLEAR_HIGHLIGHTS_LAYER ->
+                editor_clear_highlights_layer(editor, a.toUByte(), out.reinterpret())
+        }
+    }
+
+    override fun editorFloatCommand(
+        kind: EditorFloatCommandKind,
+        x: Float,
+        y: Float,
+    ): ByteArray? = actionBytes { out ->
+        when (kind) {
+            EditorFloatCommandKind.SET_SCROLL ->
+                editor_set_scroll(editor, x, y, out.reinterpret())
+            EditorFloatCommandKind.SET_SCALE ->
+                editor_set_scale(editor, x, out.reinterpret())
+            EditorFloatCommandKind.SET_LINE_SPACING ->
+                editor_set_line_spacing(editor, x, y, out.reinterpret())
+            EditorFloatCommandKind.SET_CONTENT_START_PADDING ->
+                editor_set_content_start_padding(editor, x, out.reinterpret())
+        }
+    }
+
+    override fun editorPayloadCommand(
+        kind: EditorPayloadCommandKind,
+        payload: ByteArray?,
+    ): ByteArray? {
+        if (kind == EditorPayloadCommandKind.SET_BRACKET_PAIRS ||
+            kind == EditorPayloadCommandKind.SET_AUTO_CLOSING_PAIRS
+        ) {
+            // Pair payloads decode into parallel UTF-32 arrays;
+            // malformed bytes are a documented no-op.
+            val (opens, closes) = decodeCodePointPairsPayload(payload) ?: return null
+            if (closed) return null
+            return withActive {
+                memScoped {
+                    val outSize = alloc<ULongVar>()
+                    val openPtr = if (opens.isEmpty()) {
+                        null
+                    } else {
+                        allocArray<UIntVar>(opens.size).also { array ->
+                            opens.forEachIndexed { index, cp -> array[index] = cp.toUInt() }
+                        }
+                    }
+                    val closePtr = if (closes.isEmpty()) {
+                        null
+                    } else {
+                        allocArray<UIntVar>(closes.size).also { array ->
+                            closes.forEachIndexed { index, cp -> array[index] = cp.toUInt() }
+                        }
+                    }
+                    val result = if (kind == EditorPayloadCommandKind.SET_BRACKET_PAIRS) {
+                        editor_set_bracket_pairs(
+                            editor, openPtr, closePtr,
+                            opens.size.toULong(), outSize.ptr.reinterpret(),
+                        )
+                    } else {
+                        editor_set_auto_closing_pairs(
+                            editor, openPtr, closePtr,
+                            opens.size.toULong(), outSize.ptr.reinterpret(),
+                        )
+                    } ?: return@memScoped null
+                    val size = outSize.value.toInt()
+                    val copy = ByteArray(size) { index -> result[index].toByte() }
+                    free_binary_data(result.toLong())
+                    copy
+                }
+            }
+        }
+        return payloadBytes(payload) { data, size, out ->
+            when (kind) {
+                EditorPayloadCommandKind.HANDLE_GESTURE_EVENT ->
+                    editor_handle_gesture_event(editor, data, size, out.reinterpret())
+                EditorPayloadCommandKind.SET_KEYMAP ->
+                    editor_set_keymap(editor, data, size, out.reinterpret())
+                EditorPayloadCommandKind.APPLY_TEXT_EDITS ->
+                    editor_apply_text_edits(editor, data, size, out.reinterpret())
+                EditorPayloadCommandKind.START_LINKED_EDITING ->
+                    editor_start_linked_editing(editor, data, size, out.reinterpret())
+                EditorPayloadCommandKind.IME_APPLY_COMMANDS ->
+                    editor_ime_apply_commands(editor, data, size, out.reinterpret())
+                EditorPayloadCommandKind.IME_APPLY_TEXT_UPDATES ->
+                    editor_ime_apply_text_updates(editor, data, size, out.reinterpret())
+                EditorPayloadCommandKind.SET_HANDLE_CONFIG ->
+                    editor_set_handle_config(editor, data, size, out.reinterpret())
+                EditorPayloadCommandKind.SET_RANGE_EFFECT_STYLES ->
+                    editor_set_editor_range_effect_styles(editor, data, size, out.reinterpret())
+                EditorPayloadCommandKind.SET_INDENT_GUIDES ->
+                    editor_set_indent_guides(editor, data, size, out.reinterpret())
+                EditorPayloadCommandKind.SET_BRACKET_GUIDES ->
+                    editor_set_bracket_guides(editor, data, size, out.reinterpret())
+                EditorPayloadCommandKind.SET_FLOW_GUIDES ->
+                    editor_set_flow_guides(editor, data, size, out.reinterpret())
+                EditorPayloadCommandKind.SET_SEPARATOR_GUIDES ->
+                    editor_set_separator_guides(editor, data, size, out.reinterpret())
+                EditorPayloadCommandKind.SET_BATCH_DOCUMENT_HIGHLIGHTS ->
+                    editor_set_batch_line_document_highlights(
+                        editor, data, size, out.reinterpret(),
+                    )
+                EditorPayloadCommandKind.SET_LINE_DOCUMENT_HIGHLIGHTS ->
+                    editor_set_line_document_highlights(editor, data, size, out.reinterpret())
+                EditorPayloadCommandKind.SET_LINE_SPANS ->
+                    editor_set_line_spans(editor, data, size, out.reinterpret())
+                EditorPayloadCommandKind.SET_LINE_INLAY_HINTS ->
+                    editor_set_line_inlay_hints(editor, data, size, out.reinterpret())
+                EditorPayloadCommandKind.SET_LINE_PHANTOM_TEXTS ->
+                    editor_set_line_phantom_texts(editor, data, size, out.reinterpret())
+                EditorPayloadCommandKind.SET_LINE_GUTTER_ICONS ->
+                    editor_set_line_gutter_icons(editor, data, size, out.reinterpret())
+                EditorPayloadCommandKind.SET_LINE_CODELENS ->
+                    editor_set_line_codelens(editor, data, size, out.reinterpret())
+                EditorPayloadCommandKind.SET_LINE_LINKS ->
+                    editor_set_line_links(editor, data, size, out.reinterpret())
+                EditorPayloadCommandKind.SET_LINE_DIAGNOSTICS ->
+                    editor_set_line_diagnostics(editor, data, size, out.reinterpret())
+                EditorPayloadCommandKind.REGISTER_BATCH_TEXT_STYLES ->
+                    editor_register_batch_text_styles(editor, data, size, out.reinterpret())
+                // Handled above; unreachable, kept for exhaustiveness.
+                EditorPayloadCommandKind.SET_BRACKET_PAIRS,
+                EditorPayloadCommandKind.SET_AUTO_CLOSING_PAIRS -> null
+            }
+        }
+    }
+
+    override fun editorTextCommand(
+        kind: EditorTextCommandKind,
+        text: String?,
+        a: Int,
+        b: Int,
+        c: Int,
+        d: Int,
+    ): ByteArray? {
+        if (closed) return null
+        return withActive {
+            memScoped {
+                val outSize = alloc<ULongVar>()
+                // Only HANDLE_KEY_EVENT accepts null text (special
+                // keys); other kinds treat null as empty text.
+                val textPtr: CPointer<ByteVar>? = text?.cstr?.ptr
+                val emptyPtr: CPointer<ByteVar> = "".cstr.ptr
+                val result = when (kind) {
+                    EditorTextCommandKind.REPLACE_TEXT -> editor_replace_text(
+                        editor,
+                        a.coerceAtLeast(0).toULong(),
+                        b.coerceAtLeast(0).toULong(),
+                        c.coerceAtLeast(0).toULong(),
+                        d.coerceAtLeast(0).toULong(),
+                        textPtr ?: emptyPtr,
+                        outSize.ptr.reinterpret(),
+                    )
+                    EditorTextCommandKind.INSERT_SNIPPET -> editor_insert_snippet(
+                        editor, textPtr ?: emptyPtr, outSize.ptr.reinterpret(),
+                    )
+                    EditorTextCommandKind.COMPUTE_DIFF -> editor_compute_diff(
+                        editor, textPtr ?: emptyPtr, outSize.ptr.reinterpret(),
+                    )
+                    EditorTextCommandKind.HANDLE_KEY_EVENT -> editor_handle_key_event(
+                        editor, a.toUShort(), textPtr, b.toUByte(),
+                        outSize.ptr.reinterpret(),
+                    )
+                } ?: return@memScoped null
+                val size = outSize.value.toInt()
+                val copy = ByteArray(size) { index -> result[index].toByte() }
+                free_binary_data(result.toLong())
+                copy
+            }
+        }
+    }
+
+    override fun editorQueryInt(kind: EditorQueryKind, a: Int, b: Int): Int {
+        if (closed) return 0
+        return withActive {
+            when (kind) {
+                EditorQueryKind.CAN_UNDO -> editor_can_undo(editor)
+                EditorQueryKind.CAN_REDO -> editor_can_redo(editor)
+                EditorQueryKind.IS_READ_ONLY -> editor_is_read_only(editor)
+                EditorQueryKind.AUTO_INDENT_MODE -> editor_get_auto_indent_mode(editor)
+                EditorQueryKind.IS_LINE_VISIBLE ->
+                    editor_is_line_visible(editor, a.coerceAtLeast(0).toULong())
+                EditorQueryKind.IS_IN_LINKED_EDITING -> editor_is_in_linked_editing(editor)
+                EditorQueryKind.DOCUMENT_LINE_COUNT ->
+                    get_document_line_count(document).toInt()
+                else -> 0
+            }
+        }
+    }
+
+    override fun editorQueryText(kind: EditorQueryKind, a: Int, b: Int): String? {
+        if (closed) return null
+        return withActive {
+            // Ownership differs per entry point (c_api.h): selected
+            // text and word-at-cursor are borrowed core buffers (no
+            // free documented), link target and document line are
+            // caller-owned (free_u8_string).
+            when (kind) {
+                EditorQueryKind.SELECTED_TEXT ->
+                    editor_get_selected_text(editor)?.toKString()
+                EditorQueryKind.WORD_AT_CURSOR ->
+                    editor_get_word_at_cursor(editor)?.toKString()
+                EditorQueryKind.LINK_TARGET_AT -> {
+                    val owned = editor_get_link_target_at(
+                        editor,
+                        a.coerceAtLeast(0).toULong(),
+                        b.coerceAtLeast(0).toULong(),
+                    ) ?: return@withActive null
+                    val result = owned.toKString()
+                    free_u8_string(owned.toLong())
+                    result
+                }
+                EditorQueryKind.DOCUMENT_LINE_TEXT -> {
+                    val owned = get_document_line_utf8(
+                        document, a.coerceAtLeast(0).toULong(),
+                    ) ?: return@withActive null
+                    val result = owned.toKString()
+                    free_u8_string(owned.toLong())
+                    result
+                }
+                else -> null
+            }
+        }
+    }
+
+    override fun editorQueryPayload(
+        kind: EditorQueryKind,
+        a: Long,
+        b: Long,
+        c: Long,
+        d: Long,
+    ): ByteArray? = actionBytes { out ->
+        when (kind) {
+            EditorQueryKind.LAYOUT_METRICS ->
+                editor_get_layout_metrics(editor, out.reinterpret())
+            EditorQueryKind.SCROLL_METRICS ->
+                editor_get_scroll_metrics(editor, out.reinterpret())
+            EditorQueryKind.IME_BEGIN_SESSION ->
+                editor_ime_begin_session(editor, a.toInt(), out.reinterpret())
+            EditorQueryKind.IME_END_SESSION ->
+                editor_ime_end_session(editor, a.toULong(), out.reinterpret())
+            EditorQueryKind.IME_STATE ->
+                editor_ime_get_state(editor, a.toULong(), out.reinterpret())
+            EditorQueryKind.IME_CONTEXT -> editor_ime_get_context(
+                editor, a.toULong(), b.toInt(), c, d, out.reinterpret(),
+            )
+            else -> null
+        }
+    }
+
+    override fun editorQueryFloats(kind: EditorQueryKind, a: Int, b: Int): FloatArray? {
+        if (closed) return null
+        return withActive {
+            memScoped {
+                val x = alloc<FloatVar>()
+                val y = alloc<FloatVar>()
+                val height = alloc<FloatVar>()
+                when (kind) {
+                    EditorQueryKind.CURSOR_RECT ->
+                        editor_get_cursor_rect(editor, x.ptr, y.ptr, height.ptr)
+                    EditorQueryKind.POSITION_RECT -> editor_get_position_rect(
+                        editor,
+                        a.coerceAtLeast(0).toULong(),
+                        b.coerceAtLeast(0).toULong(),
+                        x.ptr,
+                        y.ptr,
+                        height.ptr,
+                    )
+                    else -> return@memScoped null
+                }
+                floatArrayOf(x.value, y.value, height.value)
+            }
+        }
+    }
+
+    override fun editorQueryInts(kind: EditorQueryKind, a: Int, b: Int): IntArray? {
+        if (closed) return null
+        return withActive {
+            memScoped {
+                when (kind) {
+                    EditorQueryKind.VISIBLE_LINE_RANGE -> {
+                        val startLine = alloc<IntVar>()
+                        val endLine = alloc<IntVar>()
+                        editor_get_visible_line_range(editor, startLine.ptr, endLine.ptr)
+                        intArrayOf(startLine.value, endLine.value)
+                    }
+                    EditorQueryKind.WORD_RANGE_AT_CURSOR -> {
+                        val startLine = alloc<ULongVar>()
+                        val startColumn = alloc<ULongVar>()
+                        val endLine = alloc<ULongVar>()
+                        val endColumn = alloc<ULongVar>()
+                        editor_get_word_range_at_cursor(
+                            editor,
+                            startLine.ptr.reinterpret(),
+                            startColumn.ptr.reinterpret(),
+                            endLine.ptr.reinterpret(),
+                            endColumn.ptr.reinterpret(),
+                        )
+                        intArrayOf(
+                            startLine.value.toInt(),
+                            startColumn.value.toInt(),
+                            endLine.value.toInt(),
+                            endColumn.value.toInt(),
+                        )
+                    }
+                    else -> null
+                }
             }
         }
     }

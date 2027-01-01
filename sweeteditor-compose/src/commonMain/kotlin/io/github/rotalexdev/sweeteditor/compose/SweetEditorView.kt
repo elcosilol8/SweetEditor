@@ -25,13 +25,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -42,6 +51,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -67,19 +78,34 @@ import io.github.rotalexdev.sweeteditor.core.FoldProvider
 import io.github.rotalexdev.sweeteditor.core.SpanLayer
 import io.github.rotalexdev.sweeteditor.core.SweetEditorState
 import io.github.rotalexdev.sweeteditor.core.SyntaxProvider
+import io.github.rotalexdev.sweeteditor.core.CoreImeCommand
+import io.github.rotalexdev.sweeteditor.core.CoreImeOffsetRange
+import io.github.rotalexdev.sweeteditor.core.CorePoint
 import io.github.rotalexdev.sweeteditor.core.TokenKind
+import io.github.rotalexdev.sweeteditor.core.decodeEditorActionResult
+import io.github.rotalexdev.sweeteditor.core.decodeImeState
 import io.github.rotalexdev.sweeteditor.core.encodeBatchLineSpans
 import io.github.rotalexdev.sweeteditor.core.encodeEditorRenderColors
 import io.github.rotalexdev.sweeteditor.core.encodeFoldRegions
+import io.github.rotalexdev.sweeteditor.core.encodeGestureEvent
+import io.github.rotalexdev.sweeteditor.core.encodeImeCommandBatch
 import io.github.rotalexdev.sweeteditor.core.expandSnippet
 import io.github.rotalexdev.sweeteditor.native.NativeEditorSession
 import io.github.rotalexdev.sweeteditor.native.applyDecorations
 import io.github.rotalexdev.sweeteditor.native.applyOptions
 import io.github.rotalexdev.sweeteditor.native.createNativeEditorSession
+import io.github.rotalexdev.sweeteditor.native.ensureCursorVisible
+import io.github.rotalexdev.sweeteditor.native.handleGestureEvent
+import io.github.rotalexdev.sweeteditor.native.imeApplyCommands
+import io.github.rotalexdev.sweeteditor.native.imeBeginSession
+import io.github.rotalexdev.sweeteditor.native.imeEndSession
+import io.github.rotalexdev.sweeteditor.native.setScroll
+import io.github.rotalexdev.sweeteditor.native.tickAnimations
 import io.github.rotalexdev.sweeteditor.native.preloadSweetEditorCore
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 
 /**
  * Editor view backed only by the compiled core session: the core owns
@@ -91,13 +117,23 @@ import kotlinx.coroutines.CancellationException
  * load/session failure shows an error state instead of a degraded
  * editor.
  *
- * Interaction: tap places caret, drag selects, double-tap/long-press
- * selects the word, gutter fold marker toggles the fold, hardware keys
- * edit (chars, Enter, Backspace, Delete, arrows, Home/End,
- * Ctrl/Cmd+A/C/X/V/Z/Y) through the platform clipboard, and the
- * soft-keyboard IME runs through a transparent Compose text field
- * behind the Canvas (focus requested on tap). Read-only when
- * [editable] is false or [SweetEditorState.readOnly] is true.
+ * Interaction: tap places caret, drag selects while editable,
+ * double-tap/long-press selects the word, gutter fold marker toggles
+ * the fold, hardware keys edit (chars, Enter, Backspace, Delete,
+ * arrows, Home/End, Ctrl/Cmd+A/C/X/V/Z/Y) through the platform
+ * clipboard, and the soft-keyboard IME runs through a transparent
+ * Compose text field behind the Canvas (focus requested on tap).
+ * Scrolling is core-owned: mouse-wheel events and, while read-only,
+ * drags are forwarded to the core as gesture events (editable drags
+ * keep selecting; there is no two-finger scroll, it would fight
+ * drag-select), and core animations (fling, edge scroll, transient
+ * scrollbar) are ticked on the delay each action result asks for.
+ * Selection handles are draggable in both modes, a touch drag-select
+ * shows a magnifier over the finger, and holding the drag pointer at
+ * a viewport edge autoscrolls while extending the selection.
+ * While editable and the text field is focused, a core IME command
+ * session mirrors the soft keyboard's composition state. Read-only
+ * when [editable] is false or [SweetEditorState.readOnly] is true.
  * [state] is only the snapshot/decorations mirror of the session.
  *
  * Host seams, all state-hoisted: [theme] null (the default) derives
@@ -152,6 +188,26 @@ public fun SweetEditorView(
     var coreSearchState by remember { mutableStateOf<CoreSearchState?>(null) }
     var completionSelected by remember { mutableIntStateOf(0) }
     var completionDismissed by remember { mutableStateOf(false) }
+    // Core animation scheduling: the last action result's flags/delay.
+    // Nonzero flags keep the tick loop below alive; zero stops it.
+    var animationFlags by remember { mutableIntStateOf(0) }
+    var nextAnimationDelayMs by remember { mutableStateOf(0L) }
+    // Core IME command session, live only while editable + focused.
+    var imeFocused by remember { mutableStateOf(false) }
+    var imeSessionId by remember { mutableStateOf<Long?>(null) }
+    // Last composition reported by the text field, for transition
+    // detection in onValueChange (range + its composing text).
+    var lastComposition by remember { mutableStateOf<TextRange?>(null) }
+    var lastComposingText by remember { mutableStateOf("") }
+    val density = LocalDensity.current.density
+    // Selection-drag presentation: magnifier center while a touch
+    // drag selects (null hides it), and edge-autoscroll direction
+    // (-1 up, 0 none, 1 down) while the drag pointer sits at a
+    // viewport edge. Both are host-side, generic editor behavior;
+    // geometry still comes from the core render model.
+    var magnifierCenter by remember { mutableStateOf<Offset?>(null) }
+    var dragEdgeDirection by remember { mutableIntStateOf(0) }
+    var dragPointerOffset by remember { mutableStateOf(Offset.Zero) }
 
     // Preload gate: the compiled core must be ready before any session
     // exists. Failure is an error state, never a Kotlin-rendered editor.
@@ -187,11 +243,159 @@ public fun SweetEditorView(
         }
     }
     val session = sessionState?.first
-    DisposableEffect(session) { onDispose { session?.close() } }
     fun syncNative(active: NativeEditorSession) {
         state.syncFromNative(active.text, active.cursorLine, active.cursorColumn, active.selection)
         bump()
     }
+    // Decodes one core action result (gesture / animation tick / IME
+    // commands) and applies its scheduling half: animation flags and
+    // delay drive the tick loop below, needsRedraw repaints. Scroll
+    // is NOT re-applied from scrollXAfter here: the core already moved
+    // it, and a redundant setScroll could cancel a running fling.
+    // Returns the decoded result, or null for no/undecodable payload.
+    fun applyActionResult(bytes: ByteArray?) =
+        bytes?.takeIf { it.isNotEmpty() }?.let {
+            try {
+                decodeEditorActionResult(it)
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        }?.also { result ->
+            animationFlags = result.animationFlags.toInt()
+            nextAnimationDelayMs = result.nextAnimationDelayMs.toLong()
+            // Keep the live IME session id fresh, never resurrect one
+            // after the session ended (imeSessionId == null).
+            result.imeState.sessionId.takeIf { it != 0L }?.let { id ->
+                if (imeSessionId != null) imeSessionId = id
+            }
+            if (result.needsRedraw) bump()
+        }
+    fun sendGesture(
+        active: NativeEditorSession,
+        type: Int,
+        points: List<Pair<Float, Float>>,
+        modifiers: Int = 0,
+        wheelDeltaX: Float = 0f,
+        wheelDeltaY: Float = 0f,
+    ) = applyActionResult(
+        active.handleGestureEvent(
+            encodeGestureEvent(
+                type,
+                points.map { (x, y) -> CorePoint(x, y) },
+                modifiers,
+                wheelDeltaX,
+                wheelDeltaY,
+                1f,
+            ),
+        ),
+    )
+    // Commands mirror composition STATE only: document text still
+    // enters the core through the existing diff insert in
+    // onValueChange, so commit carries no text and nothing here may
+    // insert into the document a second time. Ranges are document
+    // UTF-16 offsets (coordinateSpace 0), matching TextRange.
+    fun sendImeComposition(
+        active: NativeEditorSession,
+        transition: ImeCompositionTransition,
+        range: TextRange?,
+        composingText: String,
+    ) {
+        val id = imeSessionId ?: return
+        val target = CoreImeOffsetRange(
+            coordinateSpace = 0,
+            startUtf16 = (range?.start ?: 0).toLong(),
+            endUtf16 = (range?.end ?: 0).toLong(),
+        )
+        fun command(kind: Int, text: String) =
+            CoreImeCommand(kind = kind, targetRange = target, text = text)
+        val commands = when (transition) {
+            ImeCompositionTransition.BEGIN -> listOf(
+                command(IME_CMD_COMPOSITION_BEGIN, ""),
+                command(IME_CMD_COMPOSITION_UPDATE, composingText),
+            )
+            ImeCompositionTransition.UPDATE -> listOf(
+                command(IME_CMD_COMPOSITION_UPDATE, composingText),
+            )
+            // Text was already applied by the diff insert; commit is a
+            // state marker with empty text, then finish clears the
+            // composition. Sending the committed text would double it.
+            ImeCompositionTransition.COMMIT -> listOf(
+                command(IME_CMD_COMPOSITION_COMMIT, ""),
+                command(IME_CMD_COMPOSITION_FINISH, ""),
+            )
+            ImeCompositionTransition.FINISH -> listOf(
+                command(IME_CMD_COMPOSITION_FINISH, ""),
+            )
+            ImeCompositionTransition.NONE -> return
+        }
+        applyActionResult(active.imeApplyCommands(encodeImeCommandBatch(id, commands)))
+    }
+    // The text field leaves composition when read-only, so its
+    // onFocusChanged may never report the focus loss; reset here so
+    // returning to editable does not begin a session unfocused.
+    LaunchedEffect(effectiveEditable) {
+        if (!effectiveEditable) imeFocused = false
+    }
+    // Core IME command session: begun when editable + text-field
+    // focused, ended on focus loss, read-only, session swap or
+    // dispose (declared before the session-close effect below).
+    DisposableEffect(session, effectiveEditable, imeFocused) {
+        val active = session
+        var begunId: Long? = null
+        if (active != null && effectiveEditable && imeFocused) {
+            val id = active.imeBeginSession(IME_MODEL_COMMAND)
+                ?.takeIf { it.isNotEmpty() }
+                ?.let {
+                    try {
+                        decodeImeState(it).sessionId
+                    } catch (_: IllegalArgumentException) {
+                        null
+                    }
+                }
+                ?.takeIf { it != 0L }
+            begunId = id
+            imeSessionId = id
+            // Focus regained mid-composition: replay begin+update so
+            // the new session sees the composition already in flight.
+            val composition = lastComposition
+            if (id != null && composition != null) {
+                sendImeComposition(
+                    active,
+                    ImeCompositionTransition.BEGIN,
+                    composition,
+                    lastComposingText,
+                )
+            }
+        }
+        onDispose {
+            begunId?.let { id ->
+                session?.imeEndSession(id)
+                if (imeSessionId == id) imeSessionId = null
+            }
+        }
+    }
+    // Animation tick loop: runs while the last result reported
+    // nonzero animation flags, waiting the delay that result asked
+    // for (0 = next frame). Each tick's own result decides whether
+    // the loop continues, so flag changes mid-loop need no restart.
+    LaunchedEffect(session, animationFlags != 0) {
+        val active = session ?: return@LaunchedEffect
+        if (animationFlags == 0) return@LaunchedEffect
+        var delayMs = nextAnimationDelayMs
+        while (true) {
+            if (delayMs <= 0L) {
+                withFrameNanos { }
+            } else {
+                delay(delayMs.coerceAtMost(1000L))
+            }
+            val result = applyActionResult(active.tickAnimations()) ?: break
+            syncNative(active)
+            if (result.animationFlags.toInt() == 0) break
+            delayMs = result.nextAnimationDelayMs.toLong()
+        }
+        animationFlags = 0
+    }
+    DisposableEffect(session) { onDispose { session?.close() } }
     val coreModel = remember(
         session, tick, viewport, effectiveEditable, editorTheme, state.document,
         syntaxProvider, foldProvider,
@@ -241,6 +445,29 @@ public fun SweetEditorView(
         }
     }
     val currentCoreModel by rememberUpdatedState(coreModel)
+    // Edge autoscroll while drag-selecting: the pointer can sit still
+    // at the viewport edge, so scrolling/extending runs on a timer,
+    // not on move events. Each step scrolls one line through the
+    // core (which clamps), then extends the selection to the pointer
+    // against the fresh render model.
+    LaunchedEffect(session, dragEdgeDirection) {
+        val active = session ?: return@LaunchedEffect
+        if (dragEdgeDirection == 0) return@LaunchedEffect
+        while (true) {
+            delay(50L)
+            val model = currentCoreModel ?: break
+            active.setScroll(
+                model.scrollX,
+                model.scrollY + dragEdgeDirection * lineHeight * density,
+            )
+            bump()
+            val anchor = dragAnchor ?: break
+            currentCoreModel?.positionAt(dragPointerOffset)?.let { (l, c) ->
+                active.setSelection(anchor.first, anchor.second, l, c)
+            }
+            syncNative(active)
+        }
+    }
     val loadError = coreError ?: sessionState?.second
     val completionItems = remember(
         state.document, state.cursor, tick, effectiveEditable, completionProvider, session,
@@ -280,7 +507,8 @@ public fun SweetEditorView(
             active.insertText(item.insertText)
             syncNative(active)
         }
-        bump()
+        active.ensureCursorVisible()
+        syncNative(active)
     }
     fun refreshSearchState() {
         coreSearchState = session?.searchState()
@@ -336,6 +564,10 @@ public fun SweetEditorView(
                             } else {
                                 TextRange(state.caretOffset())
                             },
+                            // Hoisted so recomposition does not drop an
+                            // in-flight IME composition; updated from
+                            // onValueChange below.
+                            composition = lastComposition,
                         ),
                         onValueChange = { v ->
                             val old = state.document.text
@@ -364,9 +596,40 @@ public fun SweetEditorView(
                                 val (el, ec) = lineCol(v.selection.end)
                                 session.setSelection(sl, sc, el, ec)
                             }
+                            // Forward the composition transition to the
+                            // core IME session AFTER the diff insert
+                            // above: text enters the document exactly
+                            // once, through that diff; the IME commands
+                            // only mirror composition state (begin /
+                            // update / commit / finish) and must not
+                            // re-apply the text. See sendImeComposition.
+                            val composingText = v.composition?.let { range ->
+                                v.text.substring(
+                                    range.start.coerceIn(0, v.text.length),
+                                    range.end.coerceIn(0, v.text.length),
+                                )
+                            } ?: ""
+                            val transition = imeCompositionTransition(
+                                prevRange = lastComposition,
+                                prevText = lastComposingText,
+                                nextRange = v.composition,
+                                nextText = composingText,
+                                textChanged = v.text != old,
+                            )
+                            val transitionRange = v.composition ?: lastComposition
+                            lastComposition = v.composition
+                            lastComposingText = composingText
+                            sendImeComposition(
+                                session,
+                                transition,
+                                transitionRange,
+                                composingText,
+                            )
+                            session.ensureCursorVisible()
                             syncNative(session)
                         },
-                        modifier = Modifier.fillMaxSize().focusRequester(focusRequester),
+                        modifier = Modifier.fillMaxSize().focusRequester(focusRequester)
+                            .onFocusChanged { imeFocused = it.isFocused },
                         textStyle = TextStyle(
                             color = Color.Transparent,
                             fontSize = fontSizeSp.sp,
@@ -490,10 +753,74 @@ public fun SweetEditorView(
                                     }
                                 }
                             }
-                            if (handled) bump()
+                            if (handled) {
+                                session.ensureCursorVisible()
+                                bump()
+                            }
                             handled
                         }
-                        .pointerInput(session, effectiveEditable) {
+                        .pointerInput(session, density, lineHeight) {
+                            // Mouse wheel: forwarded to the core as a
+                            // MOUSE_WHEEL gesture in both modes; the
+                            // core owns scroll position, clamping and
+                            // any fling/scrollbar animation (ticked by
+                            // the loop above via the action result).
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    if (event.type != PointerEventType.Scroll) continue
+                                    val change = event.changes.firstOrNull() ?: continue
+                                    val delta = change.scrollDelta
+                                    if (delta == Offset.Zero) continue
+                                    change.consume()
+                                    val mods = event.keyboardModifiers
+                                    val modifiers =
+                                        (if (mods.isShiftPressed) MOD_SHIFT else 0) or
+                                            (if (mods.isCtrlPressed) MOD_CTRL else 0) or
+                                            (if (mods.isAltPressed) MOD_ALT else 0) or
+                                            (if (mods.isMetaPressed) MOD_META else 0)
+                                    // Core wheel sign is positive
+                                    // up/right; Compose scrollDelta is
+                                    // positive down/right.
+                                    val result = sendGesture(
+                                        session,
+                                        GESTURE_MOUSE_WHEEL,
+                                        listOf(change.position.x to change.position.y),
+                                        modifiers,
+                                        wheelDeltaX = -delta.x,
+                                        wheelDeltaY = -delta.y,
+                                    )
+                                    val model = currentCoreModel
+                                    val moved = result != null && model != null &&
+                                        (result.scrollXAfter != model.scrollX ||
+                                            result.scrollYAfter != model.scrollY)
+                                    if (!moved && model != null) {
+                                        // Core did not move (unhandled, or
+                                        // a wheel scale it ignores): scroll
+                                        // directly, one line per delta
+                                        // unit; the core clamps. Shift
+                                        // maps vertical wheel to horizontal.
+                                        val linePx = lineHeight * density
+                                        val dx = if (mods.isShiftPressed && delta.x == 0f) {
+                                            delta.y
+                                        } else {
+                                            delta.x
+                                        }
+                                        val dy = if (mods.isShiftPressed && delta.x == 0f) {
+                                            0f
+                                        } else {
+                                            delta.y
+                                        }
+                                        session.setScroll(
+                                            model.scrollX + dx * linePx,
+                                            model.scrollY + dy * linePx,
+                                        )
+                                    }
+                                    syncNative(session)
+                                }
+                            }
+                        }
+                        .pointerInput(session, effectiveEditable, density, lineHeight) {
                             fun selectWordAt(offset: Offset) {
                                 currentCoreModel?.positionAt(offset)?.let { (l, c) ->
                                     state.wordRangeAt(l, c)?.let { range ->
@@ -535,39 +862,189 @@ public fun SweetEditorView(
                                 bump()
                             }
                         }
-                        .pointerInput(session, effectiveEditable) {
+                        .pointerInput(session, effectiveEditable, density, lineHeight) {
+                            // Editable: drag selects. Read-only: the same
+                            // drag is a scroll gesture, forwarded raw to
+                            // the core as TOUCH down/move/up so the core
+                            // owns scrolling, fling and scrollbar
+                            // animation. Dragging a selection handle
+                            // (either mode) adjusts the selection from
+                            // the opposite end instead. No two-finger
+                            // scroll in editable mode: it would fight
+                            // drag-select.
+                            var lastDragOffset = Offset.Zero
+                            var handleDrag = false
+                            fun endDrag(cancelled: Boolean) {
+                                val wasHandleDrag = handleDrag
+                                handleDrag = false
+                                dragAnchor = null
+                                dragEdgeDirection = 0
+                                magnifierCenter = null
+                                if (!effectiveEditable && !wasHandleDrag) {
+                                    sendGesture(
+                                        session,
+                                        if (cancelled) {
+                                            GESTURE_TOUCH_CANCEL
+                                        } else {
+                                            GESTURE_TOUCH_UP
+                                        },
+                                        listOf(lastDragOffset.x to lastDragOffset.y),
+                                    )
+                                    syncNative(session)
+                                }
+                            }
                             detectDragGestures(
                                 onDragStart = { offset ->
-                                    focusRequester.requestFocus()
-                                    currentCoreModel?.positionAt(offset)?.let { (l, c) ->
-                                        dragAnchor = l to c
-                                        session.setCursor(l, c)
-                                        syncNative(session)
+                                    lastDragOffset = offset
+                                    dragPointerOffset = offset
+                                    // Handle hit-test against core handle
+                                    // geometry, with a finger-sized radius.
+                                    val model = currentCoreModel
+                                    val selection = state.selection
+                                    val radius = 24f * density
+                                    fun nearHandle(handleX: Float, handleY: Float, visible: Boolean) =
+                                        visible &&
+                                            abs(offset.x - handleX) <= radius &&
+                                            abs(offset.y - handleY) <= radius
+                                    handleDrag = model != null && selection != null &&
+                                        (nearHandle(
+                                            model.selectionStartHandle.x,
+                                            model.selectionStartHandle.y,
+                                            model.selectionStartHandle.visible,
+                                        ) || nearHandle(
+                                            model.selectionEndHandle.x,
+                                            model.selectionEndHandle.y,
+                                            model.selectionEndHandle.visible,
+                                        ))
+                                    when {
+                                        handleDrag && model != null && selection != null -> {
+                                            // Anchor at the end opposite the
+                                            // grabbed handle.
+                                            val grabbedStart = nearHandle(
+                                                model.selectionStartHandle.x,
+                                                model.selectionStartHandle.y,
+                                                model.selectionStartHandle.visible,
+                                            )
+                                            dragAnchor = if (grabbedStart) {
+                                                selection.endLine to selection.endCol
+                                            } else {
+                                                selection.startLine to selection.startCol
+                                            }
+                                            if (effectiveEditable) {
+                                                focusRequester.requestFocus()
+                                            }
+                                        }
+                                        effectiveEditable -> {
+                                            focusRequester.requestFocus()
+                                            currentCoreModel?.positionAt(offset)?.let { (l, c) ->
+                                                dragAnchor = l to c
+                                                session.setCursor(l, c)
+                                                syncNative(session)
+                                            }
+                                        }
+                                        else -> {
+                                            sendGesture(
+                                                session,
+                                                GESTURE_TOUCH_DOWN,
+                                                listOf(offset.x to offset.y),
+                                            )
+                                            syncNative(session)
+                                        }
                                     }
                                     bump()
                                 },
                                 onDrag = { change, _ ->
-                                    currentCoreModel?.positionAt(change.position)?.let { (l, c) ->
-                                        val anchor = dragAnchor
-                                            ?: (state.cursor.line to state.cursor.col)
-                                        session.setSelection(anchor.first, anchor.second, l, c)
+                                    lastDragOffset = change.position
+                                    dragPointerOffset = change.position
+                                    if (effectiveEditable || handleDrag) {
+                                        // Magnifier only for touch drags;
+                                        // mouse drag-select needs none.
+                                        magnifierCenter =
+                                            if (change.type == PointerType.Touch) {
+                                                change.position
+                                            } else {
+                                                null
+                                            }
+                                        val linePx = lineHeight * density
+                                        dragEdgeDirection = when {
+                                            change.position.y < linePx -> -1
+                                            viewport.height > 0 &&
+                                                change.position.y >
+                                                viewport.height - linePx -> 1
+                                            else -> 0
+                                        }
+                                        currentCoreModel?.positionAt(change.position)
+                                            ?.let { (l, c) ->
+                                                val anchor = dragAnchor
+                                                    ?: (state.cursor.line to state.cursor.col)
+                                                session.setSelection(
+                                                    anchor.first, anchor.second, l, c,
+                                                )
+                                                syncNative(session)
+                                            }
+                                    } else {
+                                        change.consume()
+                                        sendGesture(
+                                            session,
+                                            GESTURE_TOUCH_MOVE,
+                                            listOf(
+                                                change.position.x to change.position.y,
+                                            ),
+                                        )
                                         syncNative(session)
                                     }
                                     bump()
                                 },
-                                onDragEnd = { dragAnchor = null },
-                                onDragCancel = { dragAnchor = null },
+                                onDragEnd = { endDrag(cancelled = false) },
+                                onDragCancel = { endDrag(cancelled = true) },
                             )
                         },
                 ) {
                     if (coreModel != null) {
                         drawCoreRenderModel(coreModel, measurer, style, editorTheme)
+                        // Magnifier: while a touch drag selects, a
+                        // zoomed copy of the same core frame floats
+                        // above the finger (below it near the top
+                        // edge), so the caret stays visible under it.
+                        // Pure Canvas clip/translate/scale over the
+                        // core model; no second layout.
+                        magnifierCenter?.let { center ->
+                            val width = 160f * density
+                            val height = 64f * density
+                            val left = (center.x - width / 2f)
+                                .coerceIn(0f, maxOf(0f, size.width - width))
+                            val above = center.y - height - 48f * density
+                            val top = if (above >= 0f) above else center.y + 48f * density
+                            val path = Path().apply {
+                                addRoundRect(
+                                    RoundRect(
+                                        left, top, left + width, top + height,
+                                        CornerRadius(12f * density),
+                                    ),
+                                )
+                            }
+                            clipPath(path) {
+                                translate(left + width / 2f, top + height / 2f) {
+                                    scale(1.5f, 1.5f, Offset.Zero) {
+                                        translate(-center.x, -center.y) {
+                                            drawCoreRenderModel(
+                                                coreModel, measurer, style, editorTheme,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            drawPath(
+                                path,
+                                editorTheme.gutter,
+                                style = Stroke(width = 1f * density),
+                            )
+                        }
                     } else {
                         drawRect(editorTheme.background)
                     }
                 }
                 if (completionVisible) {
-                    val density = LocalDensity.current.density
                     val popupX = coreModel?.let { (it.cursor.x / density).dp } ?: 64.dp
                     val popupY = coreModel?.let {
                         ((it.cursor.y + it.cursor.height) / density).dp
@@ -589,11 +1066,13 @@ public fun SweetEditorView(
                         currentMatchIndex = coreSearchState?.currentIndex ?: -1,
                         onPrevious = {
                             session.findPreviousSearchMatch()
+                            session.ensureCursorVisible()
                             syncNative(session)
                             refreshSearchState()
                         },
                         onNext = {
                             session.findNextSearchMatch()
+                            session.ensureCursorVisible()
                             syncNative(session)
                             refreshSearchState()
                         },
@@ -689,4 +1168,68 @@ public fun DefaultCompletionPopup(
     onPick: (CompletionItem) -> Unit,
 ) {
     CompletionPopup(items, selectedIndex = 0, onSelect = onPick)
+}
+
+// Core gesture event types (gesture.h ordinals, see docs/CORE_API.md
+// 2.7): touch 1/3/5/6, mouse wheel 10. Modifier bitmask SHIFT=1
+// CTRL=2 ALT=4 META=8.
+internal const val GESTURE_TOUCH_DOWN: Int = 1
+internal const val GESTURE_TOUCH_MOVE: Int = 3
+internal const val GESTURE_TOUCH_UP: Int = 5
+internal const val GESTURE_TOUCH_CANCEL: Int = 6
+internal const val GESTURE_MOUSE_WHEEL: Int = 10
+internal const val MOD_SHIFT: Int = 1
+internal const val MOD_CTRL: Int = 2
+internal const val MOD_ALT: Int = 4
+internal const val MOD_META: Int = 8
+
+// Core IME ordinals: command kinds per InteractionProtocol
+// (1=BEGIN_COMPOSITION, 2=UPDATE_COMPOSITION, 3=COMMIT_TEXT,
+// 4=FINISH_COMPOSITION). The COMMAND mutation-model ordinal is not
+// documented in the landed session API yet; 0 is assumed and is the
+// one value the coordinator must confirm against the core.
+internal const val IME_MODEL_COMMAND: Int = 0
+internal const val IME_CMD_COMPOSITION_BEGIN: Int = 1
+internal const val IME_CMD_COMPOSITION_UPDATE: Int = 2
+internal const val IME_CMD_COMPOSITION_COMMIT: Int = 3
+internal const val IME_CMD_COMPOSITION_FINISH: Int = 4
+
+/** Composition-state transition between two text-field values. */
+internal enum class ImeCompositionTransition {
+    NONE,
+    BEGIN,
+    UPDATE,
+    COMMIT,
+    FINISH,
+}
+
+/**
+ * Maps a composition change to the transition to forward to the core
+ * IME session. [textChanged] distinguishes commit (composition ended
+ * and its text landed in the document through the diff insert) from
+ * finish/cancel (composition ended, document untouched). Plain typing
+ * with no composition on either side is [ImeCompositionTransition.NONE]:
+ * the diff insert already carried it.
+ */
+internal fun imeCompositionTransition(
+    prevRange: TextRange?,
+    prevText: String,
+    nextRange: TextRange?,
+    nextText: String,
+    textChanged: Boolean,
+): ImeCompositionTransition = when {
+    prevRange == null && nextRange != null -> ImeCompositionTransition.BEGIN
+    prevRange != null && nextRange != null ->
+        if (prevRange != nextRange || prevText != nextText) {
+            ImeCompositionTransition.UPDATE
+        } else {
+            ImeCompositionTransition.NONE
+        }
+    prevRange != null && nextRange == null ->
+        if (textChanged) {
+            ImeCompositionTransition.COMMIT
+        } else {
+            ImeCompositionTransition.FINISH
+        }
+    else -> ImeCompositionTransition.NONE
 }
