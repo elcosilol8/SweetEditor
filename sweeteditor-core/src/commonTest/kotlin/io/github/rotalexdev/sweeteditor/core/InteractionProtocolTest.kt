@@ -152,7 +152,7 @@ class InteractionProtocolTest {
         assertFailsWith<IllegalArgumentException> { decodeScrollMetrics(scrollBytes + byteArrayOf(0)) }
 
         val layoutBytes = Bytes()
-            .f32(20f).f32(15f).f32(2f).f32(1.2f) // font height/ascent, spacing add/mult
+            .f32(20f).f32(15f).f32(2f).f32(1.25f) // font height/ascent, spacing add/mult
             .f32(10f).f32(30f).f32(4f) // line number margin/width, content padding
             .i32(2) // max gutter icons
             .f32(3f).f32(2f) // inlay padding/margin
@@ -160,7 +160,7 @@ class InteractionProtocolTest {
             .bool(true).bool(true).bool(false) // has folds, gutter sticky, gutter visible
             .build()
         assertEquals(
-            CoreLayoutMetrics(20f, 15f, 2f, 1.2f, 10f, 30f, 4f, 2, 3f, 2f, 1, true, true, false),
+            CoreLayoutMetrics(20f, 15f, 2f, 1.25f, 10f, 30f, 4f, 2, 3f, 2f, 1, true, true, false),
             decodeLayoutMetrics(layoutBytes),
         )
         assertFailsWith<IllegalArgumentException> {
