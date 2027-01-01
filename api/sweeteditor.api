@@ -3,7 +3,8 @@ core: EditorDocument, TokenKind, SyntaxSpan, FoldRange, Selection,
   SyntaxProvider, FoldProvider, BraceFoldProvider, BasicSyntaxProvider,
   SweetEditorState, Cursor, EditorClipboard, InMemoryClipboard,
   SpanLayer, LayerSpan, DiagnosticSeverity, Diagnostic, InlayHint,
-  InlayKind, GhostText, CodeLens, EditorLink, DiffKind, DiffLine,
+  InlayKind, GhostText, CodeLens, EditorLink, DiffKind, DiffSpan,
+  DiffIntraLineStyles, DiffChange, EditorDiff,
   GutterIcon, EditorDecorations, CompletionItem, CompletionKind,
   CompletionContext, CompletionProvider, WordCompletionProvider,
   ExpandedSnippet, expandSnippet, WrapMode, FoldArrowMode,
@@ -12,10 +13,13 @@ core: EditorDocument, TokenKind, SyntaxSpan, FoldRange, Selection,
   CoreVisualRun, CoreVisualLine, CoreCursor, CoreSelectionHandle,
   CoreRangeEffect, CoreGuideSegment, CoreGutterIcon, CoreFoldMarker,
   CoreScrollbar, CoreRenderModel, decodeCoreRenderModel,
-  encodeBatchLineSpans, encodeFoldRegions,
+  encodeBatchLineSpans, encodeFoldRegions, encodeDiffChanges,
+  encodeBatchDiffLineSpans,
   SearchOptions, SearchResult, ReplaceResult, SearchSession, searchSession
 compose: SweetEditorTheme, SweetEditorView, DefaultCompletionPopup,
-  CompletionPopup, SweetEditorSearchBar
+  CompletionPopup, SweetEditorSearchBar, sweetEditorThemeFromMaterialTheme
 native: NativeLoadResult, SweetEditorNative, NativeDocumentBridge,
   UnavailableNativeBridge, nativeBridge, NativeTextMeasurer,
-  NativeEditorSession, createNativeEditorSession, preloadSweetEditorCore
+  NativeEditorSession, SearchActionKind, DecorationBatchKind,
+  EditorOptionKind, applyDecorations, applyOptions, setDiff, clearDiff,
+  createNativeEditorSession, preloadSweetEditorCore

@@ -14,8 +14,8 @@
 - Editable basics through the core session: insert/delete/replace,
   caret + drag selection, clipboard copy/cut/paste, undo/redo,
   read-only mode, hardware-key editing and IME in Compose. The view
-  preloads the core (`preloadSweetEditorCore`) behind a placeholder
-  and shows an error state on load/session failure.
+  preloads the core (`preloadSweetEditorCore`) behind a Material 3
+  loading indicator and shows an error state on load/session failure.
 - Native core on all targets: JNI shim over the MIT core
   (Android/JVM), iOS cinterop static library, JS/Wasm via the
   Emscripten-compiled C ABI module.
@@ -24,7 +24,9 @@
   (keywords/function/snippet, closed on empty prefix), snapshot search
   with match count, light/dark `SweetEditorTheme` toggle, read-only
   toggle and link clicks, with corrected decoration coordinates.
-  Still no entry point: compile-verified composable, not a runnable app.
+  Still no entry point: compile-verified composable, not a runnable
+  app. (Runnable sample entry point: in progress in a separate lane,
+  not landed yet.)
 - Docs: `docs/API.md` rewritten against the real public surface
   (decorations, completion, search, options, theme, both measurer
   seams, native session).
@@ -42,8 +44,31 @@
   `SweetEditorSearchBar` over the core's own search (highlighting,
   navigation, replace/replace-all through the session), with
   `CoreSearchState` decoding on the session API.
-- Known limits, stated plainly: `EditorDecorations.diff` is not
-  forwarded (core diff needs removed-line text), and `lineNumbers`,
-  `indentGuides`, `bracketMatching` have no core setter. Syntax/fold
-  inputs are the built-in providers, not host-configurable on the
-  view. No Material 3 theme integration yet.
+- Host-configurable syntax/fold inputs: `SweetEditorView` takes
+  state-hoisted `syntaxProvider: SyntaxProvider?` /
+  `foldProvider: FoldProvider?` parameters (the existing core fun
+  interfaces), defaulting to `BasicSyntaxProvider` /
+  `BraceFoldProvider`; null disables that input. Host SYNTAX
+  decoration spans still win on the lines they cover.
+- Material 3 theme integration: `SweetEditorView(theme = null)` (the
+  new default) derives the editor theme from the surrounding
+  `MaterialTheme`; `SweetEditorTheme.fromColorScheme(colorScheme)`
+  and `sweetEditorThemeFromMaterialTheme()` expose the derivation.
+  Passing an explicit `SweetEditorTheme` pins a palette as before,
+  and `SweetEditorTheme()` keeps its original dark defaults.
+  Loading/error states are real Material 3 components
+  (`CircularProgressIndicator`/`Text`), like the completion popup
+  and search bar already were. `compose.ui`/`compose.material3` are
+  now `api` dependencies of `sweeteditor-compose` because public
+  signatures expose their types (`Modifier`, `Color`, `ColorScheme`).
+- Diff model: `EditorDiff`/`DiffChange`/`DiffSpan` replace `DiffLine`;
+  `EditorDiff.compute(original, current)` is a deterministic bounded
+  Myers diff in pure Kotlin, and `applyDecorations` forwards changes
+  (with removed-line text) plus removed-side spans to the core on
+  every target. `setDiff`/`clearDiff` drive it directly.
+- Sample runs on desktop JVM: `./gradlew :sample:run` opens
+  `SampleApp` in a Compose Desktop window; CI verifies the entry
+  point class and the `run` task. No Android launcher module yet.
+- Known limits, stated plainly: `lineNumbers`, `indentGuides`,
+  `bracketMatching` have no core setter; no scroll/gesture forwarding
+  in the view yet.

@@ -15,12 +15,18 @@ The compiled MIT core is the only editor on every target: it owns the
 document, cursor/selection, undo stack, folding and layout, and the
 Compose Canvas paints its render model verbatim. There is no Kotlin
 engine and no fallback: `SweetEditorState` is only the snapshot /
-decorations / completion / search mirror of the core session, and
-`BasicSyntaxProvider`/`BraceFoldProvider` only produce decoration
-inputs (spans/fold ranges) for the core. Soft-keyboard IME on all
+decorations / completion / search mirror of the core session.
+Syntax/fold inputs are host-configurable decoration providers
+(`SweetEditorView(syntaxProvider = ..., foldProvider = ...)`),
+defaulting to the built-in `BasicSyntaxProvider`/`BraceFoldProvider`;
+null disables an input. The editor theme derives from the surrounding
+Material 3 theme by default (`SweetEditorTheme.fromColorScheme(...)`
+/ `sweetEditorThemeFromMaterialTheme()`), and an explicit
+`SweetEditorTheme` pins a palette instead. Soft-keyboard IME on all
 targets via Compose text input. While the core preloads the view shows
-a placeholder text; if loading or session creation fails it shows an
-error state instead of a degraded editor.
+a Material 3 loading indicator; if loading or session creation fails
+it shows an error state instead of a degraded editor. Full surface:
+docs/API.md.
 
 ## Targets and limits
 

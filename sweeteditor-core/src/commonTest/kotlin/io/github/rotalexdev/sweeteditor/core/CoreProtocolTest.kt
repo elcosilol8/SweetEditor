@@ -299,10 +299,121 @@ class CoreProtocolTest {
         assertEquals(4 * 3 + 4 + 1 + 4 + 2 + 2, scrollbar.size)
         assertEquals(2, scrollbar[12].toInt())
         assertEquals(1, scrollbar[16].toInt())
+        // Diff slots default to translucent green/red (core defaults
+        // are transparent); explicit values pass through in order.
         assertContentEquals(
             Bytes().i32(1).i32(2).i32(3).i32(4).i32(5)
-                .i32(0).i32(0).i32(0).i32(0).build(),
+                .i32(0x332E7D32).i32(0x33C62828).i32(0x4D2E7D32).i32(0x4DC62828).build(),
             encodeEditorRenderColors(1, 2, 3, 4, 5),
         )
+        assertContentEquals(
+            Bytes().i32(1).i32(2).i32(3).i32(4).i32(5)
+                .i32(6).i32(7).i32(8).i32(9).build(),
+            encodeEditorRenderColors(1, 2, 3, 4, 5, 6, 7, 8, 9),
+        )
+    }
+
+    @Test
+    fun encodesDiffChangesAndRemovedLineSpans() {
+        val diff = EditorDiff(
+            listOf(
+                DiffChange(
+                    currentStartLine = 1,
+                    addedLines = listOf("val x = 2"),
+                    originalStartLine = 1,
+                    removedLines = listOf("val x = 1", "val y = 3"),
+                    removedSpans = listOf(
+                        DiffSpan(0, 8, 9, 90),
+                        DiffSpan(0, 0, 3, 7, SpanLayer.SYNTAX),
+                        DiffSpan(1, 4, 5, 90),
+                    ),
+                ),
+                DiffChange(
+                    currentStartLine = 4,
+                    addedLines = listOf("tail"),
+                    originalStartLine = 5,
+                    removedLines = emptyList(),
+                ),
+            ),
+        )
+        assertContentEquals(
+            Bytes().i32(2) // change count
+                .i32(1).i32(1).i32(1) // current start/count, original start
+                .i32(2).str("val x = 1").str("val y = 3") // removed lines
+                .i32(4).i32(1).i32(5).i32(0) // pure addition, no removed lines
+                .build(),
+            encodeDiffChanges(diff),
+        )
+        assertContentEquals(
+            Bytes().i32(0).build(),
+            encodeDiffChanges(EditorDiff.Empty),
+        )
+        // Removed spans group by original line, per layer.
+        assertContentEquals(
+            Bytes().i32(2) // OVERLAY layer
+                .i32(2) // entries
+                .i32(1).i32(1).i32(8).i32(1).i32(90) // original line 1
+                .i32(2).i32(1).i32(4).i32(1).i32(90) // original line 2
+                .build(),
+            encodeBatchDiffLineSpans(diff, SpanLayer.OVERLAY),
+        )
+        assertContentEquals(
+            Bytes().i32(0).i32(1).i32(1).i32(1).i32(0).i32(3).i32(7).build(),
+            encodeBatchDiffLineSpans(diff, SpanLayer.SYNTAX),
+        )
+        // No spans on a layer: header-only payload.
+        assertContentEquals(
+            Bytes().i32(1).i32(0).build(),
+            encodeBatchDiffLineSpans(diff, SpanLayer.SEMANTIC),
+        )
+    }
+
+    @Test
+    fun diffEncodersRejectMalformedDiffs() {
+        // First hunk misaligned between the two documents.
+        assertFailsWith<IllegalArgumentException> {
+            encodeDiffChanges(EditorDiff(listOf(DiffChange(1, listOf("x"), 0, emptyList()))))
+        }
+        // Gap lengths differ between documents.
+        assertFailsWith<IllegalArgumentException> {
+            encodeDiffChanges(
+                EditorDiff(
+                    listOf(
+                        DiffChange(0, listOf("x"), 0, listOf("a")),
+                        DiffChange(3, listOf("y"), 2, listOf("b")),
+                    ),
+                ),
+            )
+        }
+        // Empty hunk and terminator inside a line body.
+        assertFailsWith<IllegalArgumentException> {
+            encodeDiffChanges(EditorDiff(listOf(DiffChange(0, emptyList(), 0, emptyList()))))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            encodeDiffChanges(EditorDiff(listOf(DiffChange(0, listOf("x\ny"), 0, emptyList()))))
+        }
+        // Removed span out of bounds / zero length (core rejects both).
+        val badSpan = EditorDiff(
+            listOf(
+                DiffChange(
+                    0, listOf("b"), 0, listOf("a"),
+                    removedSpans = listOf(DiffSpan(0, 0, 2, 1)),
+                ),
+            ),
+        )
+        assertFailsWith<IllegalArgumentException> {
+            encodeBatchDiffLineSpans(badSpan, SpanLayer.OVERLAY)
+        }
+        val zeroSpan = EditorDiff(
+            listOf(
+                DiffChange(
+                    0, listOf("b"), 0, listOf("a"),
+                    removedSpans = listOf(DiffSpan(0, 1, 1, 1)),
+                ),
+            ),
+        )
+        assertFailsWith<IllegalArgumentException> {
+            encodeBatchDiffLineSpans(zeroSpan, SpanLayer.OVERLAY)
+        }
     }
 }

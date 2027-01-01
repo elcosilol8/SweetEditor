@@ -5,13 +5,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -59,8 +63,10 @@ import io.github.rotalexdev.sweeteditor.core.CoreRenderModel
 import io.github.rotalexdev.sweeteditor.core.CoreSearchState
 import io.github.rotalexdev.sweeteditor.core.EditorClipboard
 import io.github.rotalexdev.sweeteditor.core.EditorLink
+import io.github.rotalexdev.sweeteditor.core.FoldProvider
 import io.github.rotalexdev.sweeteditor.core.SpanLayer
 import io.github.rotalexdev.sweeteditor.core.SweetEditorState
+import io.github.rotalexdev.sweeteditor.core.SyntaxProvider
 import io.github.rotalexdev.sweeteditor.core.TokenKind
 import io.github.rotalexdev.sweeteditor.core.encodeBatchLineSpans
 import io.github.rotalexdev.sweeteditor.core.encodeEditorRenderColors
@@ -75,29 +81,13 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 
-public data class SweetEditorTheme(
-    val background: Color = Color(0xFF0A1128), val foreground: Color = Color(0xFFF8F9FA),
-    val keyword: Color = Color(0xFFFFC300), val string: Color = Color(0xFF06D6A0),
-    val number: Color = Color(0xFF4CC9F0), val comment: Color = Color(0xFF9AA5B1),
-    val type: Color = Color(0xFF4CC9F0), val gutter: Color = Color(0xFF9AA5B1),
-    val selection: Color = Color(0x664CC9F0), val cursor: Color = Color(0xFFFFC300),
-) {
-    public fun color(kind: TokenKind): Color = when (kind) {
-        TokenKind.KEYWORD -> keyword
-        TokenKind.STRING -> string
-        TokenKind.NUMBER -> number
-        TokenKind.COMMENT -> comment
-        TokenKind.TYPE -> type
-        TokenKind.PLAIN -> foreground
-    }
-}
-
 /**
  * Editor view backed only by the compiled core session: the core owns
  * the document, cursor/selection, undo, folding and layout on every
  * target, and the Canvas paints its render model verbatim. There is no
  * Kotlin rendering/editing fallback: while the core preloads (JS/Wasm
- * load the Emscripten C ABI module) a placeholder text shows, and a
+ * load the Emscripten C ABI module) a Material 3 loading indicator
+ * shows, and a
  * load/session failure shows an error state instead of a degraded
  * editor.
  *
@@ -109,22 +99,39 @@ public data class SweetEditorTheme(
  * behind the Canvas (focus requested on tap). Read-only when
  * [editable] is false or [SweetEditorState.readOnly] is true.
  * [state] is only the snapshot/decorations mirror of the session.
+ *
+ * Host seams, all state-hoisted: [theme] null (the default) derives
+ * a [SweetEditorTheme] from the surrounding Material 3 theme
+ * ([sweetEditorThemeFromMaterialTheme]); pass an explicit theme to
+ * pin the editor palette independently of the app. [syntaxProvider]
+ * and [foldProvider] supply the syntax spans / fold ranges fed to
+ * the core as decoration inputs; they default to the built-in
+ * [BasicSyntaxProvider] / [BraceFoldProvider], a host with a real
+ * parser passes its own, and null disables that input entirely
+ * (host [io.github.rotalexdev.sweeteditor.core.EditorDecorations]
+ * spans still apply, and win over provider spans on the lines they
+ * cover). Providers are re-queried whenever the document snapshot
+ * changes, so they must be cheap and side-effect free; swapping a
+ * provider instance re-feeds the core on the next frame.
  */
 @Composable
 public fun SweetEditorView(
     state: SweetEditorState,
     modifier: Modifier = Modifier,
-    theme: SweetEditorTheme = SweetEditorTheme(),
+    theme: SweetEditorTheme? = null,
     fontSizeSp: Float = 14f,
     editable: Boolean = false,
     completionProvider: CompletionProvider? = null,
+    syntaxProvider: SyntaxProvider? = BasicSyntaxProvider,
+    foldProvider: FoldProvider? = BraceFoldProvider,
     onLinkClick: ((EditorLink) -> Unit)? = null,
     completionPopup: @Composable (List<CompletionItem>, Int, (CompletionItem) -> Unit) -> Unit =
         { items, selectedIndex, onPick -> CompletionPopup(items, selectedIndex, onPick) },
 ) {
+    val editorTheme = theme ?: sweetEditorThemeFromMaterialTheme()
     val measurer = rememberTextMeasurer()
     var tick by remember { mutableIntStateOf(0) }
-    val style = TextStyle(color = theme.foreground, fontSize = fontSizeSp.sp, fontFamily = FontFamily.Monospace)
+    val style = TextStyle(color = editorTheme.foreground, fontSize = fontSizeSp.sp, fontFamily = FontFamily.Monospace)
     val lineHeight = fontSizeSp * 1.45f
     val clipboardManager = LocalClipboardManager.current
     val clipboard = remember(clipboardManager) {
@@ -186,30 +193,33 @@ public fun SweetEditorView(
         bump()
     }
     val coreModel = remember(
-        session, tick, viewport, effectiveEditable, theme, state.document,
+        session, tick, viewport, effectiveEditable, editorTheme, state.document,
+        syntaxProvider, foldProvider,
         foldedStarts, state.decorations, state.options,
     ) {
         session?.let { s ->
             if (viewport.width > 0 && viewport.height > 0) s.setViewport(viewport.width, viewport.height)
             s.setReadOnly(!effectiveEditable)
             for (kind in TokenKind.entries) {
-                s.registerTextStyle(kind.ordinal + 1, theme.color(kind).toArgb(), 0, 0)
+                s.registerTextStyle(kind.ordinal + 1, editorTheme.color(kind).toArgb(), 0, 0)
             }
             s.applyOptions(state.options)
             s.setRenderColors(
                 encodeEditorRenderColors(
-                    text = theme.foreground.toArgb(),
-                    link = theme.number.toArgb(),
-                    activeLink = theme.keyword.toArgb(),
-                    codeLens = theme.gutter.toArgb(),
-                    activeCodeLens = theme.foreground.toArgb(),
+                    text = editorTheme.foreground.toArgb(),
+                    link = editorTheme.number.toArgb(),
+                    activeLink = editorTheme.keyword.toArgb(),
+                    codeLens = editorTheme.gutter.toArgb(),
+                    activeCodeLens = editorTheme.foreground.toArgb(),
                 ),
             )
             // Decoration inputs only: spans/fold ranges go to the core,
             // which decides layout, visibility and final geometry.
             // Host decorations apply first (empty families clear), then
-            // built-in syntax spans fill the lines host SYNTAX spans do
-            // not cover, so host spans win without going stale.
+            // provider syntax spans fill the lines host SYNTAX spans do
+            // not cover, so host spans win without going stale. A null
+            // provider feeds nothing (and clears what a previous
+            // provider fed, via the empty batch).
             s.applyDecorations(state.decorations)
             val hostSyntaxLines = state.decorations.spans
                 .filter { it.layer == SpanLayer.SYNTAX }
@@ -217,11 +227,16 @@ public fun SweetEditorView(
                 .toSet()
             s.setBatchLineSpans(
                 encodeBatchLineSpans(
-                    BasicSyntaxProvider.spans(state.document)
+                    (syntaxProvider?.spans(state.document) ?: emptyList())
                         .filter { it.line !in hostSyntaxLines },
                 ) { it.ordinal + 1 },
             )
-            s.setFoldRegions(encodeFoldRegions(BraceFoldProvider.folds(state.document), foldedStarts))
+            s.setFoldRegions(
+                encodeFoldRegions(
+                    foldProvider?.folds(state.document) ?: emptyList(),
+                    foldedStarts,
+                ),
+            )
             s.renderModel()
         }
     }
@@ -288,20 +303,28 @@ public fun SweetEditorView(
     }
 
     Box(
-        modifier.fillMaxSize().background(theme.background)
+        modifier.fillMaxSize().background(editorTheme.background)
             .onSizeChanged { viewport = it },
     ) {
         when {
-            loadError != null -> BasicText(
+            loadError != null -> Text(
                 text = "SweetEditor core failed to load: $loadError",
-                style = style.copy(color = theme.keyword),
+                style = MaterialTheme.typography.bodyMedium,
+                color = editorTheme.keyword,
                 modifier = Modifier.padding(16.dp),
             )
-            !coreReady || session == null -> BasicText(
-                text = "Loading SweetEditor core…",
-                style = style.copy(color = theme.gutter),
+            !coreReady || session == null -> Row(
                 modifier = Modifier.padding(16.dp),
-            )
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(color = editorTheme.gutter)
+                Text(
+                    text = "Loading SweetEditor core…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = editorTheme.gutter,
+                )
+            }
             else -> {
                 if (effectiveEditable) {
                     val sel = state.selectionOffsets()
@@ -538,9 +561,9 @@ public fun SweetEditorView(
                         },
                 ) {
                     if (coreModel != null) {
-                        drawCoreRenderModel(coreModel, measurer, style, theme)
+                        drawCoreRenderModel(coreModel, measurer, style, editorTheme)
                     } else {
-                        drawRect(theme.background)
+                        drawRect(editorTheme.background)
                     }
                 }
                 if (completionVisible) {

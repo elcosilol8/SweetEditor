@@ -3,6 +3,7 @@ package io.github.rotalexdev.sweeteditor.native
 import io.github.rotalexdev.sweeteditor.core.CoreRenderModel
 import io.github.rotalexdev.sweeteditor.core.CoreSearchState
 import io.github.rotalexdev.sweeteditor.core.EditorDecorations
+import io.github.rotalexdev.sweeteditor.core.EditorDiff
 import io.github.rotalexdev.sweeteditor.core.EditorOptions
 import io.github.rotalexdev.sweeteditor.core.SpanLayer
 import io.github.rotalexdev.sweeteditor.core.decodeCoreRenderModel
@@ -13,7 +14,9 @@ import io.github.rotalexdev.sweeteditor.core.encodeBatchGhostText
 import io.github.rotalexdev.sweeteditor.core.encodeBatchGutterIcons
 import io.github.rotalexdev.sweeteditor.core.encodeBatchInlayHints
 import io.github.rotalexdev.sweeteditor.core.encodeBatchLayerSpans
+import io.github.rotalexdev.sweeteditor.core.encodeBatchDiffLineSpans
 import io.github.rotalexdev.sweeteditor.core.encodeBatchLinks
+import io.github.rotalexdev.sweeteditor.core.encodeDiffChanges
 import io.github.rotalexdev.sweeteditor.core.encodeScrollbarConfig
 import io.github.rotalexdev.sweeteditor.core.encodeSearchRequest
 import io.github.rotalexdev.sweeteditor.core.encodeU8StringPayload
@@ -153,7 +156,7 @@ public interface NativeEditorSession : AutoCloseable {
     /** Reserves gutter width for [count] icons per line (0 = none). */
     public fun setMaxGutterIcons(count: Int)
 
-    /** Clears every decoration family in the core, spans included. */
+    /** Clears every decoration family in the core, spans and diff included. */
     public fun clearAllDecorations()
 
     /**
@@ -250,7 +253,21 @@ public enum class SearchActionKind {
     CLEAR,
 }
 
-/** Decoration families the core accepts as batch payloads. */
+/**
+ * Decoration families the core accepts as batch payloads.
+ *
+ * Ordinals are wire values for the JNI shim: append new families,
+ * never reorder. [DIFF_CHANGES] takes a `SetDiffChangesPayload`
+ * (`encodeDiffChanges`); a null payload clears all diff state,
+ * removed-line spans included. [DIFF_SPANS] takes a
+ * `SetBatchDiffLineSpansPayload` (`encodeBatchDiffLineSpans`, layer
+ * in the payload header) and must be sent after the changes it
+ * belongs to, because replacing the changes drops every diff span in
+ * the core. The core has no clear-diff-spans-only entry point, so a
+ * null [DIFF_SPANS] payload is a documented no-op: clear spans by
+ * re-sending the changes or clearing the whole diff. Prefer
+ * [setDiff] over driving these two kinds directly.
+ */
 public enum class DecorationBatchKind {
     INLAY_HINTS,
     PHANTOM_TEXTS,
@@ -261,6 +278,8 @@ public enum class DecorationBatchKind {
     SPANS_SYNTAX,
     SPANS_SEMANTIC,
     SPANS_OVERLAY,
+    DIFF_CHANGES,
+    DIFF_SPANS,
 }
 
 /**
@@ -283,16 +302,58 @@ public enum class EditorOptionKind {
 }
 
 /**
+ * Forwards [diff] to the core: the changes first, then the
+ * removed-line spans per layer (the core drops diff spans whenever
+ * changes are replaced, so this order is load-bearing). An empty
+ * diff clears all diff state.
+ *
+ * Added-line intra-line spans are not sent here: added lines are
+ * document lines, so they ride the normal span batches, whose
+ * wholesale owner is [applyDecorations] (it merges them into the
+ * overlay batch). Calling [setDiff] alone therefore updates hunks
+ * and removed-line emphasis but leaves added-line emphasis to the
+ * next [applyDecorations].
+ */
+public fun NativeEditorSession.setDiff(diff: EditorDiff) {
+    setDecorationBatch(
+        DecorationBatchKind.DIFF_CHANGES,
+        diff.takeIf { !it.isEmpty }?.let(::encodeDiffChanges),
+    )
+    if (diff.isEmpty) return
+    for (layer in SpanLayer.entries) {
+        val hasSpans = diff.changes.any { change ->
+            change.removedSpans.any { it.layer == layer }
+        }
+        if (hasSpans) {
+            setDecorationBatch(
+                DecorationBatchKind.DIFF_SPANS,
+                encodeBatchDiffLineSpans(diff, layer),
+            )
+        }
+    }
+}
+
+/** Clears all diff state in the core, removed-line spans included. */
+public fun NativeEditorSession.clearDiff() {
+    setDecorationBatch(DecorationBatchKind.DIFF_CHANGES, null)
+}
+
+/**
  * Forwards every [EditorDecorations] family to the core, replacing
  * the previous set wholesale: empty families are cleared, not left
  * stale. Layer spans go per layer (host style ids must already be
- * registered); [EditorDecorations.diff] is not forwarded because the
- * core diff model needs removed-line text our [io.github.rotalexdev.sweeteditor.core.DiffLine]
- * does not carry.
+ * registered), with the diff's added-line intra-line spans merged
+ * into the overlay batch; the diff itself goes through [setDiff].
+ * Note the ownership this implies: driving the overlay batch
+ * directly through [setDecorationBatch] afterwards replaces the
+ * diff's added-line spans on the lines it touches, until the next
+ * [applyDecorations].
  */
 public fun NativeEditorSession.applyDecorations(decorations: EditorDecorations) {
+    val addedDiffSpans = decorations.diff.addedLayerSpans()
     for (layer in SpanLayer.entries) {
-        val spans = decorations.spans.filter { it.layer == layer }
+        val spans = decorations.spans.filter { it.layer == layer } +
+            addedDiffSpans.filter { it.layer == layer }
         setDecorationBatch(
             when (layer) {
                 SpanLayer.SYNTAX -> DecorationBatchKind.SPANS_SYNTAX
@@ -329,6 +390,7 @@ public fun NativeEditorSession.applyDecorations(decorations: EditorDecorations) 
         DecorationBatchKind.DIAGNOSTICS,
         decorations.diagnostics.takeIf { it.isNotEmpty() }?.let(::encodeBatchDiagnostics),
     )
+    setDiff(decorations.diff)
 }
 
 /**

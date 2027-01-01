@@ -9,8 +9,8 @@ The compiled core is the only editor on every target: it owns the
 document, cursor/selection, undo stack, folding and layout. Kotlin holds
 a snapshot/decorations mirror (`SweetEditorState`) plus pure helpers.
 There is no Kotlin editing/rendering engine and no fallback: while the
-core preloads the view shows a placeholder, and a load/session failure
-shows an error state.
+core preloads the view shows a Material 3 loading indicator, and a
+load/session failure shows an error state.
 
 ## Usage
 
@@ -20,28 +20,34 @@ state.decorations = EditorDecorations(
     diagnostics = listOf(Diagnostic(0, 4, 5, DiagnosticSeverity.WARNING, "unused")),
     links = listOf(EditorLink(0, 0, 4, "https://example.com")),
 )
-SweetEditorView(
-    state = state,
-    modifier = Modifier.fillMaxSize(),
-    theme = SweetEditorTheme(),          // plain value; copy() for light/dark
-    editable = true,                     // default false
-    completionProvider = WordCompletionProvider(listOf("println", "val", "fun")),
-    onLinkClick = { link -> /* open link.target */ },
-    // completionPopup = { items, onPick -> /* custom slot */ },
-)
+MaterialTheme {                          // editor theme derives from this
+    SweetEditorView(
+        state = state,
+        modifier = Modifier.fillMaxSize(),
+        // theme = SweetEditorTheme(),   // optional: pin a palette instead
+        editable = true,                 // default false
+        completionProvider = WordCompletionProvider(listOf("println", "val", "fun")),
+        // syntaxProvider = MySyntaxProvider,  // default BasicSyntaxProvider
+        // foldProvider = MyFoldProvider,      // default BraceFoldProvider
+        onLinkClick = { link -> /* open link.target */ },
+        // completionPopup = { items, selectedIndex, onPick -> /* slot */ },
+    )
+}
 ```
 
-`SweetEditorView(state, modifier, theme, fontSizeSp = 14f, editable,
-completionProvider, onLinkClick, completionPopup)` preloads the core
-(`preloadSweetEditorCore`) behind a placeholder and creates the session
-itself. Interaction: tap places caret, drag selects, double-tap /
-long-press selects the word, gutter fold marker toggles the fold,
-hardware keys edit (chars, Enter, Backspace, Delete, arrows, Home/End,
-Ctrl/Cmd+A/C/X/V/Z/Y) through the platform clipboard, soft-keyboard IME
-through a transparent Compose text field. Read-only when `editable` is
-false or `state.readOnly` is true. Syntax spans and fold ranges fed to
-the core come from the built-in `BasicSyntaxProvider` /
-`BraceFoldProvider` (not yet host-configurable on the view).
+`SweetEditorView(state, modifier, theme = null, fontSizeSp = 14f,
+editable, completionProvider, syntaxProvider, foldProvider,
+onLinkClick, completionPopup)` preloads the core
+(`preloadSweetEditorCore`) behind a Material 3 loading indicator and
+creates the session itself. Interaction: tap places caret, drag
+selects, double-tap / long-press selects the word, gutter fold marker
+toggles the fold, hardware keys edit (chars, Enter, Backspace, Delete,
+arrows, Home/End, Ctrl/Cmd+A/C/X/V/Z/Y) through the platform
+clipboard, soft-keyboard IME through a transparent Compose text field.
+Read-only when `editable` is false or `state.readOnly` is true. All
+host seams are state-hoisted parameters: `theme` (null derives from
+Material 3, see Theme), `syntaxProvider` / `foldProvider` (see Syntax
+and fold inputs) and the completion popup slot.
 The default popup slot is the Material 3 `CompletionPopup(items,
 selectedIndex, onSelect)`; the slot signature is
 `(items, selectedIndex, onPick)` so hosts can render their own with
@@ -76,21 +82,25 @@ SYNTAX/SEMANTIC/OVERLAY), `diagnostics` (`Diagnostic` +
 `DiagnosticSeverity` ERROR/WARNING/INFO/HINT, optional `source`),
 `inlayHints` (`InlayHint` + `InlayKind` TYPE/PARAMETER/ICON),
 `ghostText` (`GhostText`), `codeLens` (`CodeLens`), `links`
-(`EditorLink`), `diff` (`DiffLine` + `DiffKind`), `gutterIcons`
+(`EditorLink`), `diff` (`EditorDiff` of `DiffChange`/`DiffSpan`, computed with `EditorDiff.compute(original, current)`), `gutterIcons`
 (`GutterIcon`). `EditorDecorations.Empty` is the default.
 
 The view forwards every family to the compiled core on each frame
 (`applyDecorations` on the session): layer spans per layer (host
 style ids must be registered first; host SYNTAX spans win on the
-lines they cover over the built-in syntax provider), diagnostics,
+lines they cover over the view's syntax provider), diagnostics,
 inlay hints, ghost text (phantom texts), code lens, links and gutter
 icons (with max-gutter-icons reservation). Empty families are
 cleared in the core, so replacing `state.decorations` wholesale
 never leaves stale decorations. `links` also drive tap →
-`onLinkClick`. Only `diff` is not forwarded: the core diff model
-needs removed-line text that `DiffLine` does not carry. Diagnostic
-message/source and code-lens command strings stay host-side (the
-core decorations carry severity / an integer command id only).
+`onLinkClick`. `diff` is forwarded wholesale too: changes carry the
+removed-line text the core diff model needs, removed-side intra-line
+spans go through the core diff-span channel, and added-side spans
+merge into the OVERLAY batch. `setDiff(diff)` / `clearDiff()` on the
+session drive it directly.
+Diagnostic message/source and code-lens command strings stay
+host-side (the core decorations carry severity / an integer command
+id only).
 
 ## Completion
 
@@ -148,19 +158,51 @@ host-side declarations (`bracketMatching` is read by
 
 ## Syntax and fold inputs
 
-`SyntaxProvider` / `FoldProvider` are decoration inputs (spans / fold
-ranges encoded for the core), never renderers. Built-ins:
-`BasicSyntaxProvider` (keyword/string/number/comment/type spans,
-`SyntaxSpan` + `TokenKind`) and `BraceFoldProvider` (`FoldRange` from
-brace matching). The view currently always uses these two.
+`SyntaxProvider` / `FoldProvider` (both `fun interface`s in
+`sweeteditor-core`) are decoration inputs (spans / fold ranges encoded
+for the core), never renderers. Built-ins: `BasicSyntaxProvider`
+(keyword/string/number/comment/type spans, `SyntaxSpan` + `TokenKind`)
+and `BraceFoldProvider` (`FoldRange` from brace matching).
+
+The view takes them as state-hoisted parameters:
+`syntaxProvider: SyntaxProvider? = BasicSyntaxProvider` and
+`foldProvider: FoldProvider? = BraceFoldProvider`. A host with a real
+parser passes its own (a lambda works, they are fun interfaces);
+passing null disables that input entirely (an empty batch clears
+whatever a previous provider fed). Providers are re-queried whenever
+the document snapshot changes, so they must be cheap and side-effect
+free; swapping the provider instance re-feeds the core on the next
+frame. Host `EditorDecorations` SYNTAX spans still win over provider
+spans on the lines they cover.
 
 ## Theme
 
 `SweetEditorTheme(background, foreground, keyword, string, number,
-comment, type, gutter, selection, cursor)` is a plain data class with a
-dark default; `color(kind: TokenKind)` maps token kinds to colors.
-Hosts build light/dark values and pass the chosen one to the view (the
-sample toggles this way). There is no Material 3 theme integration yet.
+comment, type, gutter, selection, cursor)` is a plain data class;
+`color(kind: TokenKind)` maps token kinds to colors. The no-arg
+default is the original dark scheme, unchanged for hosts that
+construct it explicitly.
+
+Material 3 integration: `SweetEditorView(theme = null)` — the default
+— derives the editor theme from the surrounding `MaterialTheme`, so
+the editor follows the app's light/dark and dynamic color with no
+wiring (without a `MaterialTheme` ancestor it uses the default light
+scheme, Material 3's own default). The derivation is public for hosts
+that want the value themselves:
+`SweetEditorTheme.fromColorScheme(colorScheme)` (pure,
+non-composable) and the composable
+`sweetEditorThemeFromMaterialTheme()`. Role mapping: background
+`surface`, foreground `onSurface`, keyword/cursor `primary`, string
+`tertiary`, number `secondary`, type `onPrimaryContainer`, comment
+and gutter `onSurfaceVariant`, selection `primary` at 30% alpha.
+Accent roles are designed as foregrounds on `surface`, which is why
+they double as syntax colors; it is a starting palette, not a full
+syntax theme — `copy(...)` over the derived value for richer colors,
+or pass an explicit `SweetEditorTheme` to pin the editor palette
+independently of the app. The built-in chrome (completion popup,
+search bar, loading/error states) is real Material 3 components
+following `MaterialTheme`; only the code canvas paints with the
+editor theme.
 
 ## Measurers
 
@@ -213,5 +255,6 @@ compiled core on all: JNI on Android/JVM, cinterop static library on
 iOS, Emscripten-compiled C ABI module on JS/Wasm
 (docs/NATIVE_LINKING.md). The `sample` module's `SampleApp` composable
 demonstrates decorations, a custom completion provider, snapshot
-search, light/dark theme and read-only toggling; it has no entry point
-yet and is compile-verified, not a runnable app.
+search, light/dark theme and read-only toggling. It runs on desktop
+JVM with `./gradlew :sample:run`; other targets compile-verify the
+same composable (no Android launcher module yet).

@@ -42,10 +42,6 @@ public data class CodeLens(public val line: Int, public val title: String, publi
 /** Clickable link range. */
 public data class EditorLink(public val line: Int, public val start: Int, public val end: Int, public val target: String)
 
-public enum class DiffKind { ADDED, REMOVED, CONTEXT }
-/** Diff presentation for one line. */
-public data class DiffLine(public val line: Int, public val kind: DiffKind)
-
 /** Gutter icon marker. */
 public data class GutterIcon(public val line: Int, public val iconId: Int, public val tooltip: String? = null)
 
@@ -57,7 +53,12 @@ public data class EditorDecorations(
     public val ghostText: List<GhostText> = emptyList(),
     public val codeLens: List<CodeLens> = emptyList(),
     public val links: List<EditorLink> = emptyList(),
-    public val diff: List<DiffLine> = emptyList(),
+    /**
+     * Line diff against the original document, forwarded to the core
+     * wholesale (empty clears it). Build with [EditorDiff.compute] or
+     * by hand; see [DiffChange] for the hunk invariants.
+     */
+    public val diff: EditorDiff = EditorDiff.Empty,
     public val gutterIcons: List<GutterIcon> = emptyList(),
 ) {
     public companion object { public val Empty: EditorDecorations = EditorDecorations() }

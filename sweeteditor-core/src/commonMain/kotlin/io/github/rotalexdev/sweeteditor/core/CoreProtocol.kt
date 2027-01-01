@@ -358,6 +358,105 @@ public fun encodeBatchDiagnostics(diagnostics: List<Diagnostic>): ByteArray {
 }
 
 /**
+ * Encodes a `SetDiffChangesPayload`: `u32 change_count`, then per
+ * change `u32 current_start_line, u32 current_line_count,
+ * u32 original_start_line, List<U8String> removed_lines`.
+ *
+ * Added-line text is not on the wire (those lines are in the document;
+ * only their count is), but it is validated anyway because a line body
+ * containing a terminator means the host built the hunk wrong.
+ * The [DiffChange] invariants are checked here so a malformed diff
+ * fails loudly in Kotlin instead of being silently rejected by the
+ * core, which reports no reason.
+ */
+public fun encodeDiffChanges(diff: EditorDiff): ByteArray {
+    val writer = CoreWriter()
+    writer.u32(diff.changes.size)
+    var previous: DiffChange? = null
+    for (change in diff.changes) {
+        require(change.currentStartLine >= 0 && change.originalStartLine >= 0) {
+            "Diff change lines must be non-negative: $change"
+        }
+        require(change.addedLines.isNotEmpty() || change.removedLines.isNotEmpty()) {
+            "Diff change must add or remove at least one line: $change"
+        }
+        for (line in change.addedLines + change.removedLines) {
+            require('\n' !in line && '\r' !in line) {
+                "Diff line bodies must not contain line endings: \"$line\""
+            }
+        }
+        val prev = previous
+        if (prev == null) {
+            require(change.currentStartLine == change.originalStartLine) {
+                "First diff change must start at the same line in both documents: $change"
+            }
+        } else {
+            require(change.currentStartLine >= prev.currentEndLine) {
+                "Diff changes must be sorted and non-overlapping in the current document: $prev then $change"
+            }
+            require(change.originalStartLine >= prev.originalEndLine) {
+                "Diff changes must be sorted and non-overlapping in the original document: $prev then $change"
+            }
+            require(
+                change.currentStartLine - prev.currentEndLine ==
+                    change.originalStartLine - prev.originalEndLine,
+            ) {
+                "Unchanged gap between diff changes must have the same length in both documents: " +
+                    "$prev then $change"
+            }
+        }
+        writer.u32(change.currentStartLine)
+        writer.u32(change.addedLines.size)
+        writer.u32(change.originalStartLine)
+        writer.u32(change.removedLines.size)
+        for (line in change.removedLines) writer.string(line)
+        previous = change
+    }
+    return writer.toByteArray()
+}
+
+/**
+ * Encodes a `SetBatchDiffLineSpansPayload` for one [layer]: the layer
+ * ordinal, then per original line a `List<StyleSpan>` for the removed
+ * lines' [DiffChange.removedSpans] on that layer.
+ *
+ * Must be sent after the matching `encodeDiffChanges` payload: the
+ * core drops all diff spans whenever the changes are replaced, and
+ * rejects spans for original lines that are not removed lines of the
+ * current diff. Span bounds are validated against the removed line
+ * bodies here for the same fail-loud reason as [encodeDiffChanges];
+ * zero-length spans are rejected because the core rejects them.
+ * Returns a header-only payload (zero entries) when the diff has no
+ * removed spans on [layer].
+ */
+public fun encodeBatchDiffLineSpans(diff: EditorDiff, layer: SpanLayer): ByteArray {
+    val entries = ArrayList<Pair<Int, DiffSpan>>()
+    for (change in diff.changes) {
+        for (span in change.removedSpans) {
+            if (span.layer != layer) continue
+            require(span.lineIndex in change.removedLines.indices) {
+                "Removed diff span lineIndex ${span.lineIndex} outside hunk at " +
+                    "original line ${change.originalStartLine} (${change.removedLines.size} removed lines)"
+            }
+            val lineLength = change.removedLines[span.lineIndex].length
+            require(span.start >= 0 && span.end > span.start && span.end <= lineLength) {
+                "Invalid removed diff span $span for line of length $lineLength"
+            }
+            require(span.styleId >= 0) { "Diff span style id must be non-negative: $span" }
+            entries += (change.originalStartLine + span.lineIndex) to span
+        }
+    }
+    val writer = CoreWriter()
+    writer.i32(layer.ordinal)
+    writer.batchByLine(entries, { it.first }) { (_, span) ->
+        u32(span.start)
+        u32(span.end - span.start)
+        u32(span.styleId)
+    }
+    return writer.toByteArray()
+}
+
+/**
  * Encodes a `ScrollbarConfig` payload with the core's documented
  * defaults, only switching visibility: mode 0=ALWAYS, 2=NEVER.
  */
@@ -376,8 +475,11 @@ public fun encodeScrollbarConfig(visible: Boolean): ByteArray {
 
 /**
  * Encodes an `EditorRenderColors` payload (9 ARGB i32): text, link,
- * active link, code lens, active code lens, then diff backgrounds
- * (0 = core default/transparent for the diff slots we do not theme).
+ * active link, code lens, active code lens, then the diff line/gutter
+ * backgrounds. The core has no diff colors of its own (its defaults
+ * are transparent, which would make added/removed rows
+ * indistinguishable), so the diff slots default to translucent
+ * green/red tints and hosts with a theme override them.
  */
 public fun encodeEditorRenderColors(
     text: Int,
@@ -385,6 +487,10 @@ public fun encodeEditorRenderColors(
     activeLink: Int,
     codeLens: Int,
     activeCodeLens: Int,
+    diffAddedLineBackground: Int = 0x332E7D32,
+    diffRemovedLineBackground: Int = 0x33C62828,
+    diffAddedGutterBackground: Int = 0x4D2E7D32,
+    diffRemovedGutterBackground: Int = 0x4DC62828,
 ): ByteArray {
     val writer = CoreWriter()
     writer.i32(text)
@@ -392,7 +498,10 @@ public fun encodeEditorRenderColors(
     writer.i32(activeLink)
     writer.i32(codeLens)
     writer.i32(activeCodeLens)
-    repeat(4) { writer.i32(0) }
+    writer.i32(diffAddedLineBackground)
+    writer.i32(diffRemovedLineBackground)
+    writer.i32(diffAddedGutterBackground)
+    writer.i32(diffRemovedGutterBackground)
     return writer.toByteArray()
 }
 

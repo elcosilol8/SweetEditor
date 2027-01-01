@@ -654,6 +654,11 @@ Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionDecorationBatch(
             case 6: freePayload(editor_clear_highlights_layer(session->editor, 0, &out_size)); break;
             case 7: freePayload(editor_clear_highlights_layer(session->editor, 1, &out_size)); break;
             case 8: freePayload(editor_clear_highlights_layer(session->editor, 2, &out_size)); break;
+            case 9: freePayload(editor_clear_diff(session->editor, &out_size)); break;
+            case 10:
+                // No clear-diff-spans-only entry point in the core;
+                // documented no-op (see DecorationBatchKind.DIFF_SPANS).
+                break;
             default: break;
         }
         return;
@@ -683,6 +688,13 @@ Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionDecorationBatch(
             // Layer is inside the SetBatchLineSpansPayload header.
             freePayload(editor_set_batch_line_spans(session->editor, data, bytes.size(), &out_size));
             break;
+        case 9:
+            freePayload(editor_set_diff_changes(session->editor, data, bytes.size(), &out_size));
+            break;
+        case 10:
+            // Layer is inside the SetBatchDiffLineSpansPayload header.
+            freePayload(editor_set_batch_diff_line_spans(session->editor, data, bytes.size(), &out_size));
+            break;
         default:
             break;
     }
@@ -707,6 +719,9 @@ Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionClearAllDecoration
     ActiveGuard guard(session);
     size_t out_size = 0;
     freePayload(editor_clear_all_decorations(session->editor, &out_size));
+    // The core's clear-all does not touch diff state; the session
+    // contract clears every family, diff included.
+    freePayload(editor_clear_diff(session->editor, &out_size));
 }
 
 // Integer option dispatch: kind ordinals mirror Kotlin EditorOptionKind.

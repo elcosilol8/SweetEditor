@@ -23,6 +23,24 @@ jobs:
           test -f LICENSE && test -f NOTICE
       - name: JVM tests (all modules)
         run: ./gradlew :sweeteditor-core:jvmTest :sweeteditor-compose:jvmTest :sweeteditor-native:jvmTest :sample:compileKotlinJvm --stacktrace
+      # The desktop sample is runnable (`./gradlew :sample:run`, Compose
+      # Desktop application DSL in sample/build.gradle.kts). CI cannot
+      # open the window headless, so prove the entry point instead:
+      # compileKotlinJvm covers jvmMain (Main.kt), the compiled MainKt
+      # facade must expose a public static main, and the `run` task
+      # must be registered. createDistributable is deliberately not run
+      # here: packaging is not configured (no nativeDistributions) and
+      # jpackage would slow this job for no extra entry-point coverage.
+      - name: Sample desktop entry point (compile + main + run task)
+        run: |
+          set -e
+          ./gradlew :sample:compileKotlinJvm --stacktrace
+          MAIN_CLASS=sample/build/classes/kotlin/jvm/main/io/github/rotalexdev/sweeteditor/sample/MainKt.class
+          test -f "$MAIN_CLASS"
+          javap -classpath sample/build/classes/kotlin/jvm/main \
+            io.github.rotalexdev.sweeteditor.sample.MainKt \
+            | grep -q "public static void main"
+          ./gradlew :sample:help --task run
       # Native JS/Wasm tests include the compiled-core session round-trip
       # (webTest: preloadSweetEditorCore + insert + renderModel lines
       # non-empty) against the Emscripten module copied from the

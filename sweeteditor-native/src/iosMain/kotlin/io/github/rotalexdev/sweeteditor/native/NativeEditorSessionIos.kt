@@ -5,6 +5,7 @@ package io.github.rotalexdev.sweeteditor.native
 import io.github.rotalexdev.sweeteditor.core.CoreRenderModel
 import io.github.rotalexdev.sweeteditor.core.EditorOptions
 import io.github.rotalexdev.sweeteditor.native.cinterop.editor_clear_all_decorations
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_clear_diff
 import io.github.rotalexdev.sweeteditor.native.cinterop.editor_clear_codelens
 import io.github.rotalexdev.sweeteditor.native.cinterop.editor_clear_diagnostics
 import io.github.rotalexdev.sweeteditor.native.cinterop.editor_clear_gutter_icons
@@ -20,12 +21,14 @@ import io.github.rotalexdev.sweeteditor.native.cinterop.editor_replace_all_searc
 import io.github.rotalexdev.sweeteditor.native.cinterop.editor_replace_current_search_match
 import io.github.rotalexdev.sweeteditor.native.cinterop.editor_search
 import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_auto_indent_mode
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_batch_diff_line_spans
 import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_batch_line_codelens
 import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_batch_line_diagnostics
 import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_batch_line_gutter_icons
 import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_batch_line_inlay_hints
 import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_batch_line_links
 import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_batch_line_phantom_texts
+import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_diff_changes
 import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_editor_render_colors
 import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_fold_arrow_mode
 import io.github.rotalexdev.sweeteditor.native.cinterop.editor_set_gutter_sticky
@@ -345,6 +348,11 @@ internal class IosNativeEditorSession(
                     action { out -> editor_clear_highlights_layer(editor, 1u, out.reinterpret()) }
                 DecorationBatchKind.SPANS_OVERLAY ->
                     action { out -> editor_clear_highlights_layer(editor, 2u, out.reinterpret()) }
+                DecorationBatchKind.DIFF_CHANGES ->
+                    action { out -> editor_clear_diff(editor, out.reinterpret()) }
+                DecorationBatchKind.DIFF_SPANS -> Unit
+                // No clear-diff-spans-only entry point in the core;
+                // documented no-op (see DecorationBatchKind.DIFF_SPANS).
             }
             return
         }
@@ -366,6 +374,10 @@ internal class IosNativeEditorSession(
                 DecorationBatchKind.SPANS_SEMANTIC,
                 DecorationBatchKind.SPANS_OVERLAY ->
                     editor_set_batch_line_spans(editor, data, size, out.reinterpret())
+                DecorationBatchKind.DIFF_CHANGES ->
+                    editor_set_diff_changes(editor, data, size, out.reinterpret())
+                DecorationBatchKind.DIFF_SPANS ->
+                    editor_set_batch_diff_line_spans(editor, data, size, out.reinterpret())
             }
         }
     }
@@ -378,6 +390,9 @@ internal class IosNativeEditorSession(
 
     override fun clearAllDecorations() {
         action { out -> editor_clear_all_decorations(editor, out.reinterpret()) }
+        // The core's clear-all does not touch diff state; the session
+        // contract clears every family, diff included.
+        action { out -> editor_clear_diff(editor, out.reinterpret()) }
     }
 
     override fun setEditorOption(kind: EditorOptionKind, value: Int) {

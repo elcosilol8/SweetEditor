@@ -313,6 +313,10 @@ internal class WebNativeEditorSession(
                     payload("editor_clear_highlights_layer", CoreArg.Num(1))
                 DecorationBatchKind.SPANS_OVERLAY ->
                     payload("editor_clear_highlights_layer", CoreArg.Num(2))
+                DecorationBatchKind.DIFF_CHANGES -> payload("editor_clear_diff")
+                DecorationBatchKind.DIFF_SPANS -> Unit
+                // No clear-diff-spans-only entry point in the core;
+                // documented no-op (see DecorationBatchKind.DIFF_SPANS).
             }
             return
         }
@@ -327,6 +331,8 @@ internal class WebNativeEditorSession(
                 DecorationBatchKind.SPANS_SYNTAX,
                 DecorationBatchKind.SPANS_SEMANTIC,
                 DecorationBatchKind.SPANS_OVERLAY -> "editor_set_batch_line_spans"
+                DecorationBatchKind.DIFF_CHANGES -> "editor_set_diff_changes"
+                DecorationBatchKind.DIFF_SPANS -> "editor_set_batch_diff_line_spans"
             },
             editor,
             payload,
@@ -339,6 +345,9 @@ internal class WebNativeEditorSession(
 
     override fun clearAllDecorations() {
         payload("editor_clear_all_decorations")
+        // The core's clear-all does not touch diff state; the session
+        // contract clears every family, diff included.
+        payload("editor_clear_diff")
     }
 
     override fun setEditorOption(kind: EditorOptionKind, value: Int) {
