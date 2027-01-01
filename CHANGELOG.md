@@ -88,3 +88,5 @@
 - Known limits, stated plainly: `lineNumbers`, `indentGuides`,
   `bracketMatching` have no core setter; no scroll/gesture forwarding
   in the view yet.
+
+<!-- CI retrigger: iOS job cancelled while queued on 6866290d -->
