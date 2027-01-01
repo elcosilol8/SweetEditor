@@ -63,7 +63,12 @@ struct EnvScope {
             return;
         }
         env = nullptr;
+#ifdef __ANDROID__
+        // Android's jni.h types this JNIEnv**; desktop JDK types it void**.
+        if (g_vm->AttachCurrentThread(&env, nullptr) == JNI_OK) {
+#else
         if (g_vm->AttachCurrentThread(reinterpret_cast<void**>(&env), nullptr) == JNI_OK) {
+#endif
             attached = true;
         } else {
             env = nullptr;
