@@ -232,6 +232,8 @@ public class SweetEditorState(document: EditorDocument) {
         if (text.isEmpty()) return null
         var s = col.coerceIn(0, text.length)
         var e = s
+        // Caret on whitespace selects nothing, even right after a word.
+        if (s < text.length && !(text[s].isLetterOrDigit() || text[s] == '_')) return null
         while (s > 0 && (text[s - 1].isLetterOrDigit() || text[s - 1] == '_')) s--
         while (e < text.length && (text[e].isLetterOrDigit() || text[e] == '_')) e++
         return if (s == e) null else Selection(line, s, line, e)
