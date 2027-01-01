@@ -200,7 +200,8 @@ public class SweetEditorState(public var document: EditorDocument, private val e
         if (readOnly) return
         val start = document.offsetOf(cursor.line, 0)
         val end = if (cursor.line < document.lines.lastIndex) document.offsetOf(cursor.line + 1, 0) else document.text.length
-        applyEdit(document.text.removeRange(start, end), start)
+        val from = if (cursor.line == document.lines.lastIndex && start > 0) start - 1 else start
+        applyEdit(document.text.removeRange(from, end), from)
     }
 
     /** Word range at caret (for double-tap / word ops). */
