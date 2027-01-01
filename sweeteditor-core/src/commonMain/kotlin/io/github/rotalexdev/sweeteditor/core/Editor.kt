@@ -1,5 +1,7 @@
 package io.github.rotalexdev.sweeteditor.core
 
+/** Immutable document snapshot; immutability makes undo, diffing and
+ *  cross-target rendering safe without locks. Columns are UTF-16 units. */
 public data class EditorDocument(val text: String, val languageId: String? = null, val version: Long = 0) {
     public val lines: List<String> = text.split("\n")
 }
@@ -19,9 +21,13 @@ public data class RenderLine(val index: Int, val text: String, val spans: List<S
 public data class RenderModel(val lines: List<RenderLine>, val totalLines: Int)
 public fun interface SyntaxProvider { public fun spans(doc: EditorDocument): List<SyntaxSpan> }
 public fun interface FoldProvider { public fun folds(doc: EditorDocument): List<FoldRange> }
+/** Rendering engine seam: pure-Kotlin today, native core behind the same
+ *  contract, so hosts never branch on platform. */
 public interface EditorEngine {
     public fun render(doc: EditorDocument, foldedStarts: Set<Int>): RenderModel
 }
+/** Default engine. Exists so every target renders identically even where
+ *  no native library is linked (JS/Wasm, tests). */
 public class KotlinEditorEngine(
     private val syntax: SyntaxProvider = BasicSyntaxProvider,
     private val foldProvider: FoldProvider = BraceFoldProvider,

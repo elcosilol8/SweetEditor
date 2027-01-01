@@ -26,7 +26,7 @@ public object UnavailableNativeBridge : NativeDocumentBridge {
     override val available: Boolean = false
     override fun createDocument(text: String): Long = 0L
     override fun documentText(handle: Long): String? = null
-    override fun freeDocument(handle: Long) = Unit
+    override fun freeDocument(handle: Long): Unit = Unit
 }
 
 /** Platform bridge: JNI on Android/JVM, cinterop on iOS, unavailable on JS/Wasm. */

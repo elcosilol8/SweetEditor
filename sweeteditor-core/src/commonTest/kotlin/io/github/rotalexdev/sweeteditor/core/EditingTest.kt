@@ -37,7 +37,6 @@ class EditingTest {
         assertEquals(Cursor(2, 1), s.cursor)
     }
 }
-// (external IME text covered below via EditingTest2)
 class EditingTest2 {
     @Test fun externalTextFromIme() {
         val s = SweetEditorState(EditorDocument("val x"))
