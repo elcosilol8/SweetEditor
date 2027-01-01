@@ -1,36 +1,102 @@
 # Native core linking — status and gate
 
-Goal (owner decision 2026-12-31): link the MIT native core
-(FinalScave/SweetEditor, submodule `external/SweetEditor`) via JNI on
-Android/JVM first, cinterop on iOS, declared pure-Kotlin fallback on
-JS/Wasm. No lumkit code; wrapper Apache-2.0, core MIT with attribution.
+Goal (owner decisions 2026-12-31 / 2027-01-01): link the compiled MIT
+core (FinalScave/SweetEditor, submodule `external/SweetEditor`) on
+every target — JNI on Android/JVM, cinterop on iOS, and an
+Emscripten-compiled C ABI module on JS/Wasm. There is no Kotlin engine
+and no fallback anywhere: a core that fails to load is an error state,
+never a degraded editor. No lumkit code; wrapper Apache-2.0, core MIT
+with attribution.
 
-## Done in this iteration
+## Packaging (Android + JVM): owner's JNI plugin
 
-- Editable basics in the pure-Kotlin engine (insert/delete/replace,
-  caret/selection, copy/cut/paste, undo/redo, read-only) + Compose
-  gestures/keys/clipboard + soft IME on all targets.
-- `NativeDocumentBridge` API + JNI declarations (Android/JVM) + own JNI
-  shim source (`sweeteditor-native/src/main/cpp/`) written from the
-  public C header/docs (`create_document_from_utf8`,
-  `get_document_utf8`, `free_document`).
-- iOS cinterop def prepared (`src/nativeInterop/cinterop/sweeteditor.def`).
+The AGP 9 KMP library plugin (`com.android.kotlin.multiplatform.library`,
+catalog `agp = "9.5.3"`) has no `externalNativeBuild`. Android/JVM native
+packaging therefore uses the owner's own RotaBlock JNI Gradle plugin,
+vendored into `build-logic/` (plugin id `dev.rotalexdev.sweeteditor.jni`,
+package `dev.rotalexdev.sweeteditor.jni` kept as-is, included from
+`settings.gradle.kts`). Its catalog setup is the owner's `rootLibs`
+(`io.github.alexanderrotela20.catalog:version-catalog:1.2.7`) plus the
+local `libs` catalog (`gradle/libs.versions.toml`).
+
+Layout in `sweeteditor-native`:
+
+- `src/androidMain/jni/CMakeLists.txt` — Android JNI library, built per
+  ABI and injected into the AAR `jniLibs/` via the AGP variant API.
+  ABIs are `arm64-v8a` + `x86_64` only (the ABIs with a simdutf prebuilt
+  in the core), set with `abis.set(...)` in the `sweetEditorJni` block —
+  the plugin's `arm64V8a()`/`x86_64()` helpers only add to its
+  four-ABI convention and would not restrict it.
+- `src/jvmMain/jni/CMakeLists.txt` — desktop JNI library for the host
+  platform, packaged into the JVM jar under `jni/<classifier>/`
+  (CI builds `jni/linux-x86_64/libsweeteditor_jni.so`; other desktop
+  classifiers need a build on/for that platform).
+- The JNI shim source still lives in `src/main/cpp/sweeteditor_jni.cpp`
+  and both platform CMakeLists reference it directly. There is
+  deliberately no `src/commonMain/jni/CMakeLists.txt`: the plugin
+  injects every C/C++ file under `src/commonMain/jni` into the platform
+  target when that file exists, which would compile the shim twice.
+  When the shim moves to `src/commonMain/jni`, update the source path
+  in the two platform CMakeLists (or switch to the common injection
+  and drop the explicit source) — never both.
+- Both CMakeLists add the core submodule as a static library and link
+  it into `libsweeteditor_jni.so`, so the shipped library is
+  self-contained apart from system libraries.
+
+Loader limit: the JVM loader still calls
+`System.loadLibrary("sweeteditor_jni")`, which does not look inside the
+jar's `jni/<classifier>/` resources. Extracting the packaged library to
+a temp/cache directory and `System.load`-ing it is a Kotlin-side TODO
+(another lane); until then the jar carries the library but desktop
+consumers must put it on `java.library.path` themselves. On Android,
+`System.loadLibrary` resolves the AAR `jniLibs` copy normally.
+
+## Packaging (iOS): cinterop
+
+`sweeteditor-native` wires cinterop for `iosArm64` and
+`iosSimulatorArm64` against `src/nativeInterop/cinterop/sweeteditor.def`
+(`staticLibraries = libsweeteditor.a`, `linkerOpts = -lc++`). One def is
+shared by both targets, so the per-target search path is injected in
+`sweeteditor-native/build.gradle.kts` via
+`extraOpts("-libraryPath", "<root>/build/native-ios/<target>")` rather
+than a `libraryPaths` line in the def. Binaries also get
+`linkerOpts("-lc++")`.
+
+The static library must exist before any iOS compile/test (cinterop
+embeds it in the klib). CI's macOS job CMake-builds the core for device
+(`iphoneos`) and simulator (`iphonesimulator`, arm64, deployment target
+15.0) and merges every produced `.a` (core + bundled dependencies such
+as simdutf) with `libtool -static` into
+`build/native-ios/<target>/libsweeteditor.a`, then compiles all modules
+and runs the simulator tests. Locally, run the same CMake builds first.
+
+## Packaging (JS/Wasm): Emscripten C ABI module
+
+JS and Wasm/JS run the same compiled core, built with Emscripten as a
+C ABI module. Loading is asynchronous, so hosts go through
+`preloadSweetEditorCore` before creating a session; `SweetEditorView`
+does this behind a placeholder text and shows an error state if the
+module fails to load or the session cannot be created. No target
+renders or edits in Kotlin while waiting, or instead of the core.
 
 ## Status
 
 Owner approved all-targets native linking (Q1=B) and editable on all
-targets (Q2=B) on 2026-12-31. CI now builds the JNI library for desktop
-JVM (linux) and Android arm64-v8a from the submodule, runs a real JVM
-document round-trip against the native core, and builds the core static
-library for iOS simulator arm64 on a macOS runner. JS/Wasm keep the
-declared pure-Kotlin fallback (behavioral parity, no native code).
-Soft-keyboard IME runs on every target via a transparent Compose text
-field behind the Canvas.
+targets (Q2=B) on 2026-12-31. CI verifies the packaged artifacts, not
+just compilation: the Ubuntu jobs check with `unzip -l` that the AAR
+contains `jni/arm64-v8a/libsweeteditor_jni.so` and
+`jni/x86_64/libsweeteditor_jni.so` and that the JVM jar contains
+`jni/linux-x86_64/libsweeteditor_jni.so`, and the JVM round-trip test
+runs against the packaged library. JS/Wasm load the Emscripten C ABI
+module through `preloadSweetEditorCore`; the Kotlin engine and every
+fallback path are removed, so all targets edit/render through the
+compiled core session only. Soft-keyboard IME runs on every target via
+a transparent Compose text field behind the Canvas.
 
 ## Remaining for full parity
 
-1. Package Android .so into the AAR (jniLibs) and desktop natives into jars.
-2. iOS: wire cinterop to the built static lib + simulator round-trip test.
-3. Editor handle + measurer trampolines + CoreProtocol codecs
-   (see docs/CORE_API.md), then native render model behind EditorEngine.
-4. Browser (Karma) runtime tests for JS/Wasm.
+1. JVM loader: extract `jni/<classifier>/` from the jar and load it
+   (Kotlin lane); desktop classifiers beyond linux-x86_64 in CI.
+2. iOS simulator round-trip test against the cinterop core.
+3. Browser (Karma) runtime tests for JS/Wasm against the Emscripten
+   module.

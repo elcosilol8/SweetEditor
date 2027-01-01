@@ -1,20 +1,323 @@
 // Own JNI shim over the MIT SweetEditor core C API (submodule
 // external/SweetEditor, include/sweeteditor/c_api.h). Written from the
 // public header/docs only; no other wrapper's code.
-// NOT built in CI yet: compiling/linking the upstream core is gated on
-// explicit owner approval (see docs/NATIVE_LINKING.md).
+//
+// One Session wrapper owns the editor handle, the document handle and a
+// JNI global reference to the Kotlin NativeTextMeasurer, so the measurer
+// (and its method IDs) stay alive exactly until freeSession.
+//
+// Measurer dispatch: text_measurer_t carries no user-data pointer, so the
+// trampolines cannot know which session the core is measuring for. The
+// core invokes the callbacks synchronously from inside its own calls, so
+// every entry point below publishes its session in a thread_local slot
+// (ActiveGuard) for the duration of the core call and the trampolines
+// read that slot. This keeps multiple sessions with different measurers
+// correct as long as each session is confined to one thread at a time,
+// which the core's lack of a thread-safety guarantee already requires.
 #include <jni.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <string>
+#include <vector>
+
 #include "sweeteditor/c_api.h"
 
+namespace {
+
+JavaVM* g_vm = nullptr;
+
+struct Session {
+    intptr_t editor = 0;
+    intptr_t document = 0;
+    jobject measurer = nullptr;  // JNI global ref, deleted in freeSession.
+    jmethodID measure_text_width = nullptr;
+    jmethodID measure_inlay_hint_width = nullptr;
+    jmethodID measure_icon_width = nullptr;
+    jmethodID font_metrics = nullptr;
+};
+
+thread_local Session* g_active_session = nullptr;
+
+struct ActiveGuard {
+    Session* previous;
+    explicit ActiveGuard(Session* session) : previous(g_active_session) {
+        g_active_session = session;
+    }
+    ~ActiveGuard() { g_active_session = previous; }
+    ActiveGuard(const ActiveGuard&) = delete;
+    ActiveGuard& operator=(const ActiveGuard&) = delete;
+};
+
+// JNIEnv for the current thread, attaching to the VM when the core calls
+// back on a thread the JVM does not know yet. Detaches only if it
+// attached, so the common same-thread path is a plain GetEnv.
+struct EnvScope {
+    JNIEnv* env = nullptr;
+    bool attached = false;
+
+    EnvScope() {
+        if (g_vm == nullptr) return;
+        if (g_vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_OK) {
+            return;
+        }
+        env = nullptr;
+        if (g_vm->AttachCurrentThread(reinterpret_cast<JNIEnv**>(&env), nullptr) == JNI_OK) {
+            attached = true;
+        } else {
+            env = nullptr;
+        }
+    }
+    ~EnvScope() {
+        if (attached && g_vm != nullptr) g_vm->DetachCurrentThread();
+    }
+    EnvScope(const EnvScope&) = delete;
+    EnvScope& operator=(const EnvScope&) = delete;
+};
+
+// UTF-16 (null-terminated, as the core passes it) to a Java string.
+// U16Char is char16_t, or wchar_t on Windows; both are 2-byte UTF-16
+// code units, layout-identical to jchar.
+jstring utf16ToJstring(JNIEnv* env, const U16Char* text) {
+    if (text == nullptr) return env->NewStringUTF("");
+    jsize length = 0;
+    while (text[length] != 0) ++length;
+    return env->NewString(reinterpret_cast<const jchar*>(text), length);
+}
+
+// Java string to a null-terminated UTF-16 buffer for
+// create_document_from_utf16. Going through UTF-16 (not
+// GetStringUTFChars) avoids modified UTF-8, which would corrupt
+// supplementary characters.
+std::vector<U16Char> jstringToUtf16(JNIEnv* env, jstring text) {
+    std::vector<U16Char> out;
+    if (text == nullptr) {
+        out.push_back(0);
+        return out;
+    }
+    const jsize length = env->GetStringLength(text);
+    const jchar* chars = env->GetStringChars(text, nullptr);
+    out.reserve(static_cast<size_t>(length) + 1);
+    if (chars != nullptr) {
+        for (jsize i = 0; i < length; ++i) {
+            out.push_back(static_cast<U16Char>(chars[i]));
+        }
+        env->ReleaseStringChars(text, chars);
+    }
+    out.push_back(0);
+    return out;
+}
+
+// Java string to standard UTF-8 for editor_insert_text (const char*).
+// Encoded by hand from UTF-16 so surrogate pairs become one 4-byte
+// sequence instead of modified UTF-8's two 3-byte sequences.
+std::string jstringToUtf8(JNIEnv* env, jstring text) {
+    std::string out;
+    if (text == nullptr) return out;
+    const jsize length = env->GetStringLength(text);
+    const jchar* chars = env->GetStringChars(text, nullptr);
+    if (chars == nullptr) return out;
+    auto append = [&out](uint32_t cp) {
+        if (cp < 0x80) {
+            out.push_back(static_cast<char>(cp));
+        } else if (cp < 0x800) {
+            out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        } else if (cp < 0x10000) {
+            out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        } else {
+            out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        }
+    };
+    for (jsize i = 0; i < length; ++i) {
+        uint32_t cp = chars[i];
+        if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < length) {
+            const uint32_t low = chars[i + 1];
+            if (low >= 0xDC00 && low <= 0xDFFF) {
+                cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
+                ++i;
+            }
+        }
+        append(cp);
+    }
+    env->ReleaseStringChars(text, chars);
+    return out;
+}
+
+// Every mutating core call returns a heap EditorActionResult payload the
+// caller owns; this session surface does not decode it, so it is freed
+// exactly once here. Reading past out_size would be UB: the payload has
+// no terminator.
+void freePayload(const uint8_t* payload) {
+    if (payload != nullptr) {
+        free_binary_data(reinterpret_cast<intptr_t>(payload));
+    }
+}
+
+Session* asSession(jlong handle) {
+    return reinterpret_cast<Session*>(static_cast<intptr_t>(handle));
+}
+
+size_t nonNegative(jint value) {
+    return value < 0 ? 0 : static_cast<size_t>(value);
+}
+
+// EditorOptions payload with the core's documented defaults, encoded
+// little-endian in header order (see c_api.h create_editor). Encoded
+// explicitly because null-keeps-defaults is only an observed
+// implementation detail, not a documented guarantee. The Kotlin side
+// encodes the same bytes for iOS (encodeDefaultEditorOptions).
+std::vector<uint8_t> defaultEditorOptions() {
+    std::vector<uint8_t> out;
+    out.reserve(49);
+    auto f32 = [&out](float value) {
+        uint32_t bits = 0;
+        std::memcpy(&bits, &value, sizeof(bits));
+        for (int i = 0; i < 4; ++i) out.push_back(static_cast<uint8_t>(bits >> (8 * i)));
+    };
+    auto i64 = [&out](int64_t value) {
+        const uint64_t bits = static_cast<uint64_t>(value);
+        for (int i = 0; i < 8; ++i) out.push_back(static_cast<uint8_t>(bits >> (8 * i)));
+    };
+    f32(10.0f);    // touch_slop
+    i64(300);      // double_tap_timeout
+    i64(500);      // long_press_ms
+    f32(3.5f);     // fling_friction
+    f32(50.0f);    // fling_min_velocity
+    f32(8000.0f);  // fling_max_velocity
+    i64(512);      // max_undo_stack_size (u64 on the wire)
+    i64(2000);     // key_chord_timeout_ms
+    out.push_back(0);  // reveal_selection_end_on_select_all (bool_u8)
+    return out;
+}
+
+// --- Measurer trampolines -------------------------------------------------
+// A Kotlin exception must never unwind into the core or stay pending
+// across later JNI calls, so each trampoline clears it and reports a
+// zero measurement for that call.
+
+float EDITOR_CALL trampolineMeasureTextWidth(const U16Char* text, int32_t font_style) {
+    Session* session = g_active_session;
+    if (session == nullptr || session->measurer == nullptr) return 0.0f;
+    EnvScope scope;
+    if (scope.env == nullptr) return 0.0f;
+    JNIEnv* env = scope.env;
+    jstring jtext = utf16ToJstring(env, text);
+    if (jtext == nullptr) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return 0.0f;
+    }
+    const jfloat width = env->CallFloatMethod(
+        session->measurer, session->measure_text_width, jtext, static_cast<jint>(font_style));
+    env->DeleteLocalRef(jtext);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return 0.0f;
+    }
+    return static_cast<float>(width);
+}
+
+float EDITOR_CALL trampolineMeasureInlayHintWidth(const U16Char* text) {
+    Session* session = g_active_session;
+    if (session == nullptr || session->measurer == nullptr) return 0.0f;
+    EnvScope scope;
+    if (scope.env == nullptr) return 0.0f;
+    JNIEnv* env = scope.env;
+    jstring jtext = utf16ToJstring(env, text);
+    if (jtext == nullptr) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return 0.0f;
+    }
+    const jfloat width =
+        env->CallFloatMethod(session->measurer, session->measure_inlay_hint_width, jtext);
+    env->DeleteLocalRef(jtext);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return 0.0f;
+    }
+    return static_cast<float>(width);
+}
+
+float EDITOR_CALL trampolineMeasureIconWidth(int32_t icon_id) {
+    Session* session = g_active_session;
+    if (session == nullptr || session->measurer == nullptr) return 0.0f;
+    EnvScope scope;
+    if (scope.env == nullptr) return 0.0f;
+    JNIEnv* env = scope.env;
+    const jfloat width = env->CallFloatMethod(
+        session->measurer, session->measure_icon_width, static_cast<jint>(icon_id));
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return 0.0f;
+    }
+    return static_cast<float>(width);
+}
+
+void EDITOR_CALL trampolineGetFontMetrics(float* arr, size_t length) {
+    if (arr == nullptr || length == 0) return;
+    arr[0] = 0.0f;
+    if (length > 1) arr[1] = 0.0f;
+    Session* session = g_active_session;
+    if (session == nullptr || session->measurer == nullptr) return;
+    EnvScope scope;
+    if (scope.env == nullptr) return;
+    JNIEnv* env = scope.env;
+    auto* metrics = static_cast<jfloatArray>(
+        env->CallObjectMethod(session->measurer, session->font_metrics));
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        if (metrics != nullptr) env->DeleteLocalRef(metrics);
+        return;
+    }
+    if (metrics == nullptr) return;
+    const jsize count = env->GetArrayLength(metrics);
+    jfloat values[2] = {0.0f, 0.0f};
+    const jsize to_copy = count < 2 ? count : 2;
+    if (to_copy > 0) env->GetFloatArrayRegion(metrics, 0, to_copy, values);
+    env->DeleteLocalRef(metrics);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return;
+    }
+    arr[0] = static_cast<float>(values[0]);  // ascent (normally negative)
+    if (length > 1) arr[1] = static_cast<float>(values[1]);  // descent
+}
+
+std::vector<uint8_t> byteArrayToVector(JNIEnv* env, jbyteArray payload) {
+    std::vector<uint8_t> out;
+    if (payload == nullptr) return out;
+    const jsize length = env->GetArrayLength(payload);
+    if (length <= 0) return out;
+    out.resize(static_cast<size_t>(length));
+    // Region copy, not GetPrimitiveArrayCritical: the core call below
+    // calls back into Java through the measurer, which must not happen
+    // while a critical section may have GC disabled.
+    env->GetByteArrayRegion(payload, 0, length, reinterpret_cast<jbyte*>(out.data()));
+    return out;
+}
+
+}  // namespace
+
 extern "C" {
+
+JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
+    g_vm = vm;
+    return JNI_VERSION_1_6;
+}
+
+// --- Document bridge (kept working alongside sessions) --------------------
 
 JNIEXPORT jlong JNICALL
 Java_io_github_rotalexdev_sweeteditor_native_NativeJni_createDocument(
     JNIEnv* env, jobject /*thiz*/, jstring text) {
-    const char* utf8 = env->GetStringUTFChars(text, nullptr);
-    if (utf8 == nullptr) return 0;
-    intptr_t handle = create_document_from_utf8(utf8);
-    env->ReleaseStringUTFChars(text, utf8);
+    const std::vector<U16Char> utf16 = jstringToUtf16(env, text);
+    const intptr_t handle = create_document_from_utf16(utf16.data());
     return static_cast<jlong>(handle);
 }
 
@@ -22,9 +325,10 @@ JNIEXPORT jstring JNICALL
 Java_io_github_rotalexdev_sweeteditor_native_NativeJni_documentText(
     JNIEnv* env, jobject /*thiz*/, jlong handle) {
     if (handle == 0) return nullptr;
-    char* utf8 = get_document_utf8(static_cast<intptr_t>(handle));
-    if (utf8 == nullptr) return nullptr;
-    jstring result = env->NewStringUTF(utf8);
+    U16Char* utf16 = get_document_utf16(static_cast<intptr_t>(handle));
+    if (utf16 == nullptr) return nullptr;
+    jstring result = utf16ToJstring(env, utf16);
+    free_u16_string(reinterpret_cast<intptr_t>(utf16));
     return result;
 }
 
@@ -32,6 +336,344 @@ JNIEXPORT void JNICALL
 Java_io_github_rotalexdev_sweeteditor_native_NativeJni_freeDocument(
     JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
     if (handle != 0) free_document(static_cast<intptr_t>(handle));
+}
+
+// --- Editor session --------------------------------------------------------
+
+JNIEXPORT jlong JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_createSession(
+    JNIEnv* env, jobject /*thiz*/, jstring text, jobject measurer) {
+    if (g_vm == nullptr) env->GetJavaVM(&g_vm);
+    if (measurer == nullptr) return 0;
+
+    auto* session = new Session();
+    session->measurer = env->NewGlobalRef(measurer);
+    jclass measurer_class = env->GetObjectClass(measurer);
+    if (session->measurer == nullptr || measurer_class == nullptr) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        if (measurer_class != nullptr) env->DeleteLocalRef(measurer_class);
+        if (session->measurer != nullptr) env->DeleteGlobalRef(session->measurer);
+        delete session;
+        return 0;
+    }
+    // Interface methods are public in bytecode even on internal Kotlin
+    // classes, so plain names resolve on the implementation class.
+    session->measure_text_width =
+        env->GetMethodID(measurer_class, "measureTextWidth", "(Ljava/lang/String;I)F");
+    session->measure_inlay_hint_width =
+        env->GetMethodID(measurer_class, "measureInlayHintWidth", "(Ljava/lang/String;)F");
+    session->measure_icon_width =
+        env->GetMethodID(measurer_class, "measureIconWidth", "(I)F");
+    session->font_metrics = env->GetMethodID(measurer_class, "fontMetrics", "()[F");
+    env->DeleteLocalRef(measurer_class);
+    if (session->measure_text_width == nullptr ||
+        session->measure_inlay_hint_width == nullptr ||
+        session->measure_icon_width == nullptr || session->font_metrics == nullptr) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->DeleteGlobalRef(session->measurer);
+        delete session;
+        return 0;
+    }
+
+    const std::vector<U16Char> utf16 = jstringToUtf16(env, text);
+    session->document = create_document_from_utf16(utf16.data());
+    if (session->document == 0) {
+        env->DeleteGlobalRef(session->measurer);
+        delete session;
+        return 0;
+    }
+
+    text_measurer_t core_measurer{};
+    core_measurer.measure_text_width = &trampolineMeasureTextWidth;
+    core_measurer.measure_inlay_hint_width = &trampolineMeasureInlayHintWidth;
+    core_measurer.measure_icon_width = &trampolineMeasureIconWidth;
+    core_measurer.get_font_metrics = &trampolineGetFontMetrics;
+
+    const std::vector<uint8_t> options = defaultEditorOptions();
+    {
+        // create_editor / editor_set_document may already measure.
+        ActiveGuard guard(session);
+        session->editor = create_editor(core_measurer, options.data(), options.size());
+        if (session->editor != 0) {
+            size_t out_size = 0;
+            freePayload(editor_set_document(session->editor, session->document, &out_size));
+        }
+    }
+    if (session->editor == 0) {
+        free_document(session->document);
+        env->DeleteGlobalRef(session->measurer);
+        delete session;
+        return 0;
+    }
+    return static_cast<jlong>(reinterpret_cast<intptr_t>(session));
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_freeSession(
+    JNIEnv* env, jobject /*thiz*/, jlong handle) {
+    Session* session = asSession(handle);
+    if (session == nullptr) return;
+    {
+        ActiveGuard guard(session);
+        // Editor first: it shares the document, and the measurer global
+        // ref must outlive any callback the core makes while freeing.
+        if (session->editor != 0) free_editor(session->editor);
+        if (session->document != 0) free_document(session->document);
+    }
+    if (session->measurer != nullptr) env->DeleteGlobalRef(session->measurer);
+    delete session;
+}
+
+JNIEXPORT jstring JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionText(
+    JNIEnv* env, jobject /*thiz*/, jlong handle) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->document == 0) return nullptr;
+    // The editor shares this document, so edits are visible here.
+    U16Char* utf16 = get_document_utf16(session->document);
+    if (utf16 == nullptr) return nullptr;
+    jstring result = utf16ToJstring(env, utf16);
+    free_u16_string(reinterpret_cast<intptr_t>(utf16));
+    return result;
+}
+
+JNIEXPORT jintArray JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionCursor(
+    JNIEnv* env, jobject /*thiz*/, jlong handle) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return nullptr;
+    size_t line = 0;
+    size_t column = 0;
+    editor_get_cursor_position(session->editor, &line, &column);
+    jintArray result = env->NewIntArray(2);
+    if (result == nullptr) return nullptr;
+    const jint values[2] = {static_cast<jint>(line), static_cast<jint>(column)};
+    env->SetIntArrayRegion(result, 0, 2, values);
+    return result;
+}
+
+JNIEXPORT jintArray JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionSelection(
+    JNIEnv* env, jobject /*thiz*/, jlong handle) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return nullptr;
+    size_t start_line = 0;
+    size_t start_column = 0;
+    size_t end_line = 0;
+    size_t end_column = 0;
+    const int has_selection = editor_get_selection(
+        session->editor, &start_line, &start_column, &end_line, &end_column);
+    if (has_selection == 0) return nullptr;
+    jintArray result = env->NewIntArray(4);
+    if (result == nullptr) return nullptr;
+    const jint values[4] = {
+        static_cast<jint>(start_line), static_cast<jint>(start_column),
+        static_cast<jint>(end_line), static_cast<jint>(end_column)};
+    env->SetIntArrayRegion(result, 0, 4, values);
+    return result;
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionSetViewport(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jint width, jint height) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return;
+    ActiveGuard guard(session);
+    size_t out_size = 0;
+    freePayload(editor_set_viewport(
+        session->editor, width < 0 ? 0 : width, height < 0 ? 0 : height, &out_size));
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionSetReadOnly(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jboolean read_only) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return;
+    ActiveGuard guard(session);
+    size_t out_size = 0;
+    freePayload(editor_set_read_only(session->editor, read_only ? 1 : 0, &out_size));
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionInsertText(
+    JNIEnv* env, jobject /*thiz*/, jlong handle, jstring text) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0 || text == nullptr) return;
+    const std::string utf8 = jstringToUtf8(env, text);
+    ActiveGuard guard(session);
+    size_t out_size = 0;
+    freePayload(editor_insert_text(session->editor, utf8.c_str(), &out_size));
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionBackspace(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return;
+    ActiveGuard guard(session);
+    size_t out_size = 0;
+    freePayload(editor_backspace(session->editor, &out_size));
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionDeleteForward(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return;
+    ActiveGuard guard(session);
+    size_t out_size = 0;
+    freePayload(editor_delete_forward(session->editor, &out_size));
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionUndo(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return;
+    ActiveGuard guard(session);
+    size_t out_size = 0;
+    freePayload(editor_undo(session->editor, &out_size));
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionRedo(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return;
+    ActiveGuard guard(session);
+    size_t out_size = 0;
+    freePayload(editor_redo(session->editor, &out_size));
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionSelectAll(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return;
+    ActiveGuard guard(session);
+    size_t out_size = 0;
+    freePayload(editor_select_all(session->editor, &out_size));
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionSetCursor(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jint line, jint column) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return;
+    ActiveGuard guard(session);
+    size_t out_size = 0;
+    freePayload(editor_set_cursor_position(
+        session->editor, nonNegative(line), nonNegative(column), &out_size));
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionSetSelection(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jint start_line, jint start_column,
+    jint end_line, jint end_column) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return;
+    ActiveGuard guard(session);
+    size_t out_size = 0;
+    freePayload(editor_set_selection(
+        session->editor, nonNegative(start_line), nonNegative(start_column),
+        nonNegative(end_line), nonNegative(end_column), &out_size));
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionMoveCursor(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jint direction, jboolean extend) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return;
+    ActiveGuard guard(session);
+    size_t out_size = 0;
+    const int extend_selection = extend ? 1 : 0;
+    switch (direction) {
+        case 0:
+            freePayload(editor_move_cursor_left(session->editor, extend_selection, &out_size));
+            break;
+        case 1:
+            freePayload(editor_move_cursor_right(session->editor, extend_selection, &out_size));
+            break;
+        case 2:
+            freePayload(editor_move_cursor_up(session->editor, extend_selection, &out_size));
+            break;
+        case 3:
+            freePayload(editor_move_cursor_down(session->editor, extend_selection, &out_size));
+            break;
+        default:
+            break;
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionSetBatchLineSpans(
+    JNIEnv* env, jobject /*thiz*/, jlong handle, jbyteArray payload) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return;
+    const std::vector<uint8_t> bytes = byteArrayToVector(env, payload);
+    ActiveGuard guard(session);
+    size_t out_size = 0;
+    freePayload(editor_set_batch_line_spans(
+        session->editor, bytes.empty() ? nullptr : bytes.data(), bytes.size(), &out_size));
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionRegisterTextStyle(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jint id, jint color,
+    jint background_color, jint font_style) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return;
+    ActiveGuard guard(session);
+    size_t out_size = 0;
+    freePayload(editor_register_text_style(
+        session->editor, static_cast<uint32_t>(id), static_cast<int32_t>(color),
+        static_cast<int32_t>(background_color), static_cast<int32_t>(font_style), &out_size));
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionSetFoldRegions(
+    JNIEnv* env, jobject /*thiz*/, jlong handle, jbyteArray payload) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return;
+    const std::vector<uint8_t> bytes = byteArrayToVector(env, payload);
+    ActiveGuard guard(session);
+    size_t out_size = 0;
+    freePayload(editor_set_fold_regions(
+        session->editor, bytes.empty() ? nullptr : bytes.data(), bytes.size(), &out_size));
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionToggleFold(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jint line) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return;
+    ActiveGuard guard(session);
+    size_t out_size = 0;
+    freePayload(editor_toggle_fold(session->editor, nonNegative(line), &out_size));
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_io_github_rotalexdev_sweeteditor_native_NativeJni_sessionRenderModel(
+    JNIEnv* env, jobject /*thiz*/, jlong handle) {
+    Session* session = asSession(handle);
+    if (session == nullptr || session->editor == 0) return nullptr;
+    size_t out_size = 0;
+    const uint8_t* payload = nullptr;
+    {
+        ActiveGuard guard(session);
+        payload = editor_build_render_model(session->editor, &out_size);
+    }
+    if (payload == nullptr) return nullptr;
+    // Copy exactly out_size bytes (no terminator exists), then free the
+    // core buffer once; Kotlin decodes via decodeCoreRenderModel.
+    jbyteArray result = env->NewByteArray(static_cast<jsize>(out_size));
+    if (result != nullptr && out_size > 0) {
+        env->SetByteArrayRegion(
+            result, 0, static_cast<jsize>(out_size),
+            reinterpret_cast<const jbyte*>(payload));
+    }
+    free_binary_data(reinterpret_cast<intptr_t>(payload));
+    return result;
 }
 
 }  // extern "C"

@@ -1,6 +1,6 @@
 package io.github.rotalexdev.sweeteditor.core
 
-/** Caret position, 0-based line/column in UTF-16 code units (matches Kotlin String and the MIT core). */
+/** Caret position, 0-based line/column in UTF-16 code units (matches Kotlin String and the compiled core). */
 public data class Cursor(val line: Int, val col: Int)
 
 /** Clipboard abstraction; platform UI supplies the real one, tests use [InMemoryClipboard]. */
@@ -9,38 +9,15 @@ public interface EditorClipboard {
     public fun write(text: String)
 }
 
+/** In-memory [EditorClipboard] for tests and headless hosts. */
 public class InMemoryClipboard : EditorClipboard {
     private var value: String? = null
     override fun read(): String? = value
     override fun write(text: String) { value = text }
 }
 
-/**
- * Editable basics on [SweetEditorState]: insert/delete/replace, caret moves,
- * selection, copy/cut/paste through [EditorClipboard], undo/redo.
- * All edits are no-ops when [SweetEditorState.readOnly] is true.
- * Undo is snapshot-based (bounded), sufficient for v1 editing; the native
- * core's own undo takes over once it is linked.
- */
-public class EditorHistory(private val limit: Int = 512) {
-    private val undoStack = ArrayDeque<EditorDocument>()
-    private val redoStack = ArrayDeque<EditorDocument>()
-    public fun push(doc: EditorDocument) {
-        undoStack.addLast(doc)
-        while (undoStack.size > limit) undoStack.removeFirst()
-        redoStack.clear()
-    }
-    public fun undo(current: EditorDocument): EditorDocument? {
-        val prev = undoStack.removeLastOrNull() ?: return null
-        redoStack.addLast(current); return prev
-    }
-    public fun redo(current: EditorDocument): EditorDocument? {
-        val next = redoStack.removeLastOrNull() ?: return null
-        undoStack.addLast(current); return next
-    }
-    public val canUndo: Boolean get() = undoStack.isNotEmpty()
-    public val canRedo: Boolean get() = redoStack.isNotEmpty()
-}
+// Snapshot coordinate conversions only. Editing, undo/redo and layout
+// live in the compiled core session; nothing here mutates a document.
 
 internal fun EditorDocument.offsetOf(line: Int, col: Int): Int {
     val l = line.coerceIn(0, lines.lastIndex.coerceAtLeast(0))

@@ -1,14 +1,52 @@
 package io.github.rotalexdev.sweeteditor.native
 
+import io.github.rotalexdev.sweeteditor.core.CoreRenderModel
+
 /**
- * JNI declarations for the shim in src/main/cpp/sweeteditor_jni.cpp.
- * The shared library is not built/linked yet (see NativeBridge docs);
- * calls are only made after a successful load, never unguarded.
+ * JNI declarations for the shim in src/main/cpp/sweeteditor_jni.cpp, which
+ * wraps the real MIT core C API. Duplicated per source set (androidMain /
+ * jvmMain) following the existing pattern instead of an intermediate
+ * source set, so each target's declarations stay next to its loader.
+ * Calls are only made after a successful library load, never unguarded.
  */
 internal object NativeJni {
     external fun createDocument(text: String): Long
     external fun documentText(handle: Long): String?
     external fun freeDocument(handle: Long)
+
+    external fun createSession(text: String, measurer: NativeTextMeasurer): Long
+    external fun sessionText(handle: Long): String?
+    external fun sessionCursor(handle: Long): IntArray?
+    external fun sessionSelection(handle: Long): IntArray?
+    external fun sessionSetViewport(handle: Long, width: Int, height: Int)
+    external fun sessionSetReadOnly(handle: Long, readOnly: Boolean)
+    external fun sessionInsertText(handle: Long, text: String)
+    external fun sessionBackspace(handle: Long)
+    external fun sessionDeleteForward(handle: Long)
+    external fun sessionUndo(handle: Long)
+    external fun sessionRedo(handle: Long)
+    external fun sessionSelectAll(handle: Long)
+    external fun sessionSetCursor(handle: Long, line: Int, column: Int)
+    external fun sessionSetSelection(
+        handle: Long,
+        startLine: Int,
+        startColumn: Int,
+        endLine: Int,
+        endColumn: Int,
+    )
+    external fun sessionMoveCursor(handle: Long, direction: Int, extendSelection: Boolean)
+    external fun sessionSetBatchLineSpans(handle: Long, payload: ByteArray)
+    external fun sessionRegisterTextStyle(
+        handle: Long,
+        id: Int,
+        color: Int,
+        backgroundColor: Int,
+        fontStyle: Int,
+    )
+    external fun sessionSetFoldRegions(handle: Long, payload: ByteArray)
+    external fun sessionToggleFold(handle: Long, line: Int)
+    external fun sessionRenderModel(handle: Long): ByteArray?
+    external fun freeSession(handle: Long)
 }
 
 internal class JniNativeBridge : NativeDocumentBridge {
@@ -23,3 +61,116 @@ internal class JniNativeBridge : NativeDocumentBridge {
 }
 
 public actual fun nativeBridge(): NativeDocumentBridge = JniNativeBridge()
+
+/**
+ * [NativeEditorSession] over one native wrapper handle (editor + document
+ * + measurer global ref, owned by the C++ shim).
+ *
+ * Why the closed flag lives here: after [close] the handle is freed
+ * natively, so every entry point must refuse to pass it back across JNI;
+ * getters then return empty/zero/null and mutations no-op.
+ */
+internal class JniNativeEditorSession(private var handle: Long) : NativeEditorSession {
+    override val text: String
+        get() = if (handle != 0L) NativeJni.sessionText(handle) ?: "" else ""
+
+    override val cursorLine: Int
+        get() = cursor()[0]
+
+    override val cursorColumn: Int
+        get() = cursor()[1]
+
+    override val selection: IntArray?
+        get() = if (handle != 0L) NativeJni.sessionSelection(handle) else null
+
+    private fun cursor(): IntArray =
+        if (handle != 0L) NativeJni.sessionCursor(handle) ?: intArrayOf(0, 0)
+        else intArrayOf(0, 0)
+
+    override fun setViewport(width: Int, height: Int) {
+        if (handle != 0L) NativeJni.sessionSetViewport(handle, width, height)
+    }
+
+    override fun setReadOnly(readOnly: Boolean) {
+        if (handle != 0L) NativeJni.sessionSetReadOnly(handle, readOnly)
+    }
+
+    override fun insertText(text: String) {
+        if (handle != 0L && text.isNotEmpty()) NativeJni.sessionInsertText(handle, text)
+    }
+
+    override fun backspace() {
+        if (handle != 0L) NativeJni.sessionBackspace(handle)
+    }
+
+    override fun deleteForward() {
+        if (handle != 0L) NativeJni.sessionDeleteForward(handle)
+    }
+
+    override fun undo() {
+        if (handle != 0L) NativeJni.sessionUndo(handle)
+    }
+
+    override fun redo() {
+        if (handle != 0L) NativeJni.sessionRedo(handle)
+    }
+
+    override fun selectAll() {
+        if (handle != 0L) NativeJni.sessionSelectAll(handle)
+    }
+
+    override fun setCursor(line: Int, column: Int) {
+        if (handle != 0L) NativeJni.sessionSetCursor(handle, line, column)
+    }
+
+    override fun setSelection(startLine: Int, startColumn: Int, endLine: Int, endColumn: Int) {
+        if (handle != 0L) {
+            NativeJni.sessionSetSelection(handle, startLine, startColumn, endLine, endColumn)
+        }
+    }
+
+    override fun moveCursor(direction: Int, extendSelection: Boolean) {
+        if (handle != 0L) NativeJni.sessionMoveCursor(handle, direction, extendSelection)
+    }
+
+    override fun setBatchLineSpans(payload: ByteArray) {
+        if (handle != 0L) NativeJni.sessionSetBatchLineSpans(handle, payload)
+    }
+
+    override fun registerTextStyle(id: Int, color: Int, backgroundColor: Int, fontStyle: Int) {
+        if (handle != 0L) NativeJni.sessionRegisterTextStyle(handle, id, color, backgroundColor, fontStyle)
+    }
+
+    override fun setFoldRegions(payload: ByteArray) {
+        if (handle != 0L) NativeJni.sessionSetFoldRegions(handle, payload)
+    }
+
+    override fun toggleFold(line: Int) {
+        if (handle != 0L) NativeJni.sessionToggleFold(handle, line)
+    }
+
+    override fun renderModel(): CoreRenderModel? =
+        if (handle != 0L) decodeRenderModelOrNull(NativeJni.sessionRenderModel(handle)) else null
+
+    override fun close() {
+        val toFree = handle
+        handle = 0L
+        if (toFree != 0L) NativeJni.freeSession(toFree)
+    }
+}
+
+public actual fun createNativeEditorSession(
+    initialText: String,
+    measurer: NativeTextMeasurer,
+): NativeEditorSession? {
+    val load = loadNativeLibrary()
+    check(load.available) {
+        "SweetEditor native library failed to load: ${load.detail}. " +
+            "There is no Kotlin fallback engine; fix the native packaging."
+    }
+    val handle = NativeJni.createSession(initialText, measurer)
+    check(handle != 0L) {
+        "SweetEditor native session creation failed (create_editor/create_document returned null)."
+    }
+    return JniNativeEditorSession(handle)
+}

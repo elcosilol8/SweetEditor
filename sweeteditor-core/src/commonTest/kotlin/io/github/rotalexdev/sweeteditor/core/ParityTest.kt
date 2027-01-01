@@ -1,37 +1,46 @@
 package io.github.rotalexdev.sweeteditor.core
+
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class ParityTest {
-    @Test fun snippetExpansion() {
+    @Test
+    fun snippetExpansion() {
         val e = expandSnippet("fun \$1(\$2) { \$0 }")
-        assertEquals("fun () {  }", e.text); assertEquals(3, e.tabstops.size)
+        assertEquals("fun () {  }", e.text)
+        assertEquals(3, e.tabstops.size)
         val d = expandSnippet("val \${1:name} = \$0")
         assertEquals("val name = ", d.text)
     }
-    @Test fun searchReplaceBatchLineOps() {
+
+    @Test
+    fun searchFindsSnapshotMatches() {
         val s = SweetEditorState(EditorDocument("foo bar foo\nbaz"))
-        assertEquals(2, s.search("foo").size)
-        assertEquals(2, s.replaceAll("foo", "qux"))
-        assertEquals("qux bar qux\nbaz", s.document.text)
-        s.moveCursorTo(1, 1); s.duplicateLine()
-        assertEquals("qux bar qux\nbaz\nbaz", s.document.text)
-        s.moveCursorTo(2, 0); s.deleteLine(); assertEquals(2, s.document.lines.size)
+        assertEquals(
+            listOf(SearchMatch(0, 3), SearchMatch(8, 11)),
+            s.search("foo"),
+        )
+        assertEquals(2, s.search("FOO", ignoreCase = true).size)
+        assertEquals(emptyList(), s.search(""))
     }
-    @Test fun completionAndBracketAndFoldAll() {
+
+    @Test
+    fun completionBracketAndFoldInput() {
         val s = SweetEditorState(EditorDocument("fun main() {\n pri\n}"))
         val provider = WordCompletionProvider(listOf("println", "print", "private"))
-        s.moveCursorTo(1, 4)
-        assertEquals(listOf("print", "println", "private"), s.completions(provider).map { it.label }.sorted())
-        s.acceptCompletion(CompletionItem("println"))
-        assertTrue(s.document.text.contains("println"))
-        s.moveCursorTo(0, 11)
+        s.syncFromNative("fun main() {\n pri\n}", 1, 4, null)
+        assertEquals(
+            listOf("print", "println", "private"),
+            s.completions(provider).map { it.label }.sorted(),
+        )
+        s.syncFromNative("fun main() {\n pri\n}", 0, 11, null)
         assertTrue(s.bracketMatch() != null)
-        s.foldAll(); assertEquals(1, s.render().lines.size)
-        s.unfoldAll(); assertEquals(3, s.render().lines.size)
+        assertEquals(listOf(FoldRange(0, 2)), BraceFoldProvider.folds(s.document))
     }
-    @Test fun decorationsSnapshot() {
+
+    @Test
+    fun decorationsSnapshot() {
         val s = SweetEditorState(EditorDocument("val x = 1"))
         s.decorations = EditorDecorations(
             diagnostics = listOf(Diagnostic(0, 4, 5, DiagnosticSeverity.WARNING, "unused")),

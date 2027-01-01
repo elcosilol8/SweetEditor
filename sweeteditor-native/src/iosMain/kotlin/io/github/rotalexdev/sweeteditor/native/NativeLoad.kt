@@ -1,9 +1,12 @@
 package io.github.rotalexdev.sweeteditor.native
 
-// No native core library is linked on this target yet; the pure-Kotlin
-// engine is the supported path here (see README "Targets and limits").
+/**
+ * iOS has no dynamic library to load: the MIT core is statically linked
+ * through the cinterop in `src/nativeInterop/cinterop/sweeteditor.def`,
+ * so availability is a link-time fact, not a runtime probe. If the
+ * cinterop/static library are not wired into the build, this target does
+ * not compile/link at all instead of silently degrading (there is no
+ * Kotlin fallback engine).
+ */
 internal actual fun loadNativeLibrary(): NativeLoadResult =
-    NativeLoadResult(false, "native core not linked on this target; pure-Kotlin engine in use")
-
-public actual fun nativeBridge(): io.github.rotalexdev.sweeteditor.native.NativeDocumentBridge =
-    io.github.rotalexdev.sweeteditor.native.UnavailableNativeBridge
+    NativeLoadResult(true, "statically linked via cinterop")

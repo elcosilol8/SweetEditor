@@ -1,0 +1,148 @@
+package io.github.rotalexdev.sweeteditor.compose
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import io.github.rotalexdev.sweeteditor.core.CoreRenderModel
+import io.github.rotalexdev.sweeteditor.native.NativeTextMeasurer
+
+/**
+ * Compose text measurement exposed to the native core.
+ * Why: the core owns layout, so it must measure with the exact font the
+ * Canvas draws with; any other metrics would misplace every run.
+ */
+internal class ComposeNativeMeasurer(
+    private val measurer: TextMeasurer,
+    private val baseStyle: TextStyle,
+) : NativeTextMeasurer {
+    override fun measureTextWidth(text: String, fontStyle: Int): Float {
+        if (text.isEmpty()) return 0f
+        val style = baseStyle.copy(
+            fontWeight = if (fontStyle and 1 != 0) FontWeight.Bold else FontWeight.Normal,
+            fontStyle = if (fontStyle and 2 != 0) FontStyle.Italic else FontStyle.Normal,
+        )
+        return measurer.measure(text, style).size.width.toFloat()
+    }
+
+    override fun measureInlayHintWidth(text: String): Float = measureTextWidth(text, 2)
+
+    override fun measureIconWidth(iconId: Int): Float =
+        measurer.measure("M", baseStyle).size.width.toFloat()
+
+    override fun fontMetrics(): FloatArray {
+        val layout = measurer.measure("Mg", baseStyle)
+        val baseline = layout.firstBaseline
+        return floatArrayOf(-baseline, layout.size.height - baseline)
+    }
+}
+
+private fun argb(value: Int, fallback: Color): Color =
+    if (value == 0) fallback else Color(value)
+
+/**
+ * Paints the native core's render model verbatim.
+ * Why: geometry, colors and visibility were resolved by the MIT core;
+ * re-deriving them in Kotlin is exactly the fake engine this replaces.
+ */
+internal fun DrawScope.drawCoreRenderModel(
+    model: CoreRenderModel,
+    measurer: TextMeasurer,
+    baseStyle: TextStyle,
+    theme: SweetEditorTheme,
+) {
+    drawRect(theme.background)
+    for (effect in model.rangeEffects) {
+        val bg = effect.backgroundColor
+        if (bg != 0) {
+            drawRect(
+                Color(bg),
+                topLeft = Offset(effect.x, effect.y),
+                size = Size(effect.width, effect.height),
+            )
+        }
+        if (effect.underlineColor != 0) {
+            drawLine(
+                Color(effect.underlineColor),
+                Offset(effect.x, effect.y + effect.height - 1f),
+                Offset(effect.x + effect.width, effect.y + effect.height - 1f),
+                strokeWidth = 2f,
+            )
+        }
+    }
+    if (model.splitLineVisible) {
+        drawLine(
+            theme.gutter.copy(alpha = 0.35f),
+            Offset(model.splitX, 0f),
+            Offset(model.splitX, size.height),
+            strokeWidth = 1f,
+        )
+    }
+    for (line in model.lines) {
+        if (line.lineBackgroundColor != 0) {
+            val top = line.lineNumberY - model.cursor.height.coerceAtLeast(1f)
+            drawRect(Color(line.lineBackgroundColor), Offset(0f, top), Size(size.width, model.cursor.height))
+        }
+        if (line.lineNumber > 0) {
+            val layout = measurer.measure(
+                line.lineNumber.toString(),
+                baseStyle.copy(color = theme.gutter),
+            )
+            drawText(
+                layout,
+                topLeft = Offset(line.lineNumberX, line.lineNumberY - layout.firstBaseline),
+            )
+        }
+        for (run in line.runs) {
+            if (run.text.isEmpty()) continue
+            if (run.backgroundColor != 0) {
+                drawRect(
+                    Color(run.backgroundColor),
+                    topLeft = Offset(run.x, run.y - model.cursor.height.coerceAtLeast(1f)),
+                    size = Size(run.width, model.cursor.height),
+                )
+            }
+            val style = baseStyle.copy(
+                color = argb(run.color, theme.foreground),
+                fontWeight = if (run.fontStyle and 1 != 0) FontWeight.Bold else FontWeight.Normal,
+                fontStyle = if (run.fontStyle and 2 != 0) FontStyle.Italic else FontStyle.Normal,
+            )
+            val layout = measurer.measure(run.text, style)
+            drawText(layout, topLeft = Offset(run.x + run.margin + run.padding, run.y - layout.firstBaseline))
+        }
+    }
+    for (guide in model.guideSegments) {
+        drawLine(
+            theme.gutter.copy(alpha = 0.25f),
+            Offset(guide.startX, guide.startY),
+            Offset(guide.endX, guide.endY),
+            strokeWidth = 1f,
+        )
+    }
+    for (marker in model.foldMarkers) {
+        val glyph = if (marker.foldState == 2) ">" else "v"
+        val layout = measurer.measure(glyph, baseStyle.copy(color = theme.gutter))
+        drawText(layout, topLeft = Offset(marker.x, marker.y))
+    }
+    if (model.cursor.visible) {
+        drawLine(
+            theme.cursor,
+            Offset(model.cursor.x, model.cursor.y),
+            Offset(model.cursor.x, model.cursor.y + model.cursor.height),
+            strokeWidth = 2f,
+        )
+    }
+    val bar = model.verticalScrollbar
+    if (bar.visible && bar.alpha > 0f) {
+        drawRect(
+            theme.gutter.copy(alpha = bar.alpha * 0.6f),
+            topLeft = Offset(bar.thumbX, bar.thumbY),
+            size = Size(bar.thumbWidth, bar.thumbHeight),
+        )
+    }
+}

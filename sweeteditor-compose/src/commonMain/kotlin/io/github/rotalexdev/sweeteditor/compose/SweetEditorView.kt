@@ -1,32 +1,34 @@
 package io.github.rotalexdev.sweeteditor.compose
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -37,21 +39,36 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.rotalexdev.sweeteditor.core.EditorClipboard
-import io.github.rotalexdev.sweeteditor.core.SweetEditorState
+import io.github.rotalexdev.sweeteditor.core.BasicSyntaxProvider
+import io.github.rotalexdev.sweeteditor.core.BraceFoldProvider
 import io.github.rotalexdev.sweeteditor.core.CompletionItem
 import io.github.rotalexdev.sweeteditor.core.CompletionProvider
-import io.github.rotalexdev.sweeteditor.core.DiagnosticSeverity
-import io.github.rotalexdev.sweeteditor.core.DiffKind
+import io.github.rotalexdev.sweeteditor.core.CoreRenderModel
+import io.github.rotalexdev.sweeteditor.core.EditorClipboard
 import io.github.rotalexdev.sweeteditor.core.EditorLink
+import io.github.rotalexdev.sweeteditor.core.SweetEditorState
 import io.github.rotalexdev.sweeteditor.core.TokenKind
+import io.github.rotalexdev.sweeteditor.core.encodeBatchLineSpans
+import io.github.rotalexdev.sweeteditor.core.encodeFoldRegions
+import io.github.rotalexdev.sweeteditor.core.expandSnippet
+import io.github.rotalexdev.sweeteditor.native.NativeEditorSession
+import io.github.rotalexdev.sweeteditor.native.createNativeEditorSession
+import io.github.rotalexdev.sweeteditor.native.preloadSweetEditorCore
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 
 public data class SweetEditorTheme(
     val background: Color = Color(0xFF0A1128), val foreground: Color = Color(0xFFF8F9FA),
@@ -59,15 +76,34 @@ public data class SweetEditorTheme(
     val number: Color = Color(0xFF4CC9F0), val comment: Color = Color(0xFF9AA5B1),
     val type: Color = Color(0xFF4CC9F0), val gutter: Color = Color(0xFF9AA5B1),
     val selection: Color = Color(0x664CC9F0), val cursor: Color = Color(0xFFFFC300),
-) { public fun color(kind: TokenKind): Color = when(kind){ TokenKind.KEYWORD->keyword; TokenKind.STRING->string; TokenKind.NUMBER->number; TokenKind.COMMENT->comment; TokenKind.TYPE->type; TokenKind.PLAIN->foreground } }
+) {
+    public fun color(kind: TokenKind): Color = when (kind) {
+        TokenKind.KEYWORD -> keyword
+        TokenKind.STRING -> string
+        TokenKind.NUMBER -> number
+        TokenKind.COMMENT -> comment
+        TokenKind.TYPE -> type
+        TokenKind.PLAIN -> foreground
+    }
+}
 
 /**
- * Canvas renderer + editable basics: tap places caret, drag selects,
- * gutter tap toggles fold, hardware keys edit (chars, Enter, Backspace,
- * Delete, arrows, Ctrl/Cmd+A/C/X/V/Z/Y) through the platform clipboard.
- * Soft-keyboard IME on every target via a transparent Compose text field
- * behind the Canvas (focus requested on tap); read-only when [editable]
- * is false. The Canvas remains the only visible renderer.
+ * Editor view backed only by the compiled core session: the core owns
+ * the document, cursor/selection, undo, folding and layout on every
+ * target, and the Canvas paints its render model verbatim. There is no
+ * Kotlin rendering/editing fallback: while the core preloads (JS/Wasm
+ * load the Emscripten C ABI module) a placeholder text shows, and a
+ * load/session failure shows an error state instead of a degraded
+ * editor.
+ *
+ * Interaction: tap places caret, drag selects, double-tap/long-press
+ * selects the word, gutter fold marker toggles the fold, hardware keys
+ * edit (chars, Enter, Backspace, Delete, arrows, Home/End,
+ * Ctrl/Cmd+A/C/X/V/Z/Y) through the platform clipboard, and the
+ * soft-keyboard IME runs through a transparent Compose text field
+ * behind the Canvas (focus requested on tap). Read-only when
+ * [editable] is false or [SweetEditorState.readOnly] is true.
+ * [state] is only the snapshot/decorations mirror of the session.
  */
 @Composable
 public fun SweetEditorView(
@@ -83,7 +119,6 @@ public fun SweetEditorView(
 ) {
     val measurer = rememberTextMeasurer()
     var tick by remember { mutableIntStateOf(0) }
-    val model = remember(state.document, state.foldedStarts, tick) { state.render() }
     val style = TextStyle(color = theme.foreground, fontSize = fontSizeSp.sp, fontFamily = FontFamily.Monospace)
     val lineHeight = fontSizeSp * 1.45f
     val clipboardManager = LocalClipboardManager.current
@@ -95,168 +130,379 @@ public fun SweetEditorView(
     }
     val focusRequester = remember { FocusRequester() }
     fun bump() { tick++ }
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
+    var foldedStarts by remember(state) { mutableStateOf<Set<Int>>(emptySet()) }
+    var dragAnchor by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    val effectiveEditable = editable && !state.readOnly
 
-    Box(modifier.fillMaxSize()) {
-    if (editable) {
-        val sel = state.selectionOffsets()
-        BasicTextField(
-            value = TextFieldValue(
-                text = state.document.text,
-                selection = if (sel != null) TextRange(sel.first, sel.second) else TextRange(state.caretOffset()),
-            ),
-            onValueChange = { v ->
-                state.applyExternalText(v.text, v.selection.start, v.selection.end); bump()
-            },
-            modifier = Modifier.fillMaxSize().focusRequester(focusRequester),
-            textStyle = TextStyle(color = Color.Transparent, fontSize = fontSizeSp.sp, fontFamily = FontFamily.Monospace),
-            cursorBrush = SolidColor(Color.Transparent),
-        )
+    // Preload gate: the compiled core must be ready before any session
+    // exists. Failure is an error state, never a Kotlin-rendered editor.
+    var coreReady by remember { mutableStateOf(false) }
+    var coreError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        try {
+            preloadSweetEditorCore()
+            coreReady = true
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            coreError = t.message ?: t::class.simpleName ?: "unknown error"
+        }
     }
-    Canvas(
-        Modifier.fillMaxSize()
-            .focusable()
-            .onPreviewKeyEvent { event ->
-                if (!editable || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                val mod = event.isCtrlPressed || event.isMetaPressed
-                val handled = when {
-                    mod && event.key == Key.A -> { state.selectAll(); true }
-                    mod && event.key == Key.C -> { state.copy(clipboard); true }
-                    mod && event.key == Key.X -> { state.cut(clipboard); true }
-                    mod && event.key == Key.V -> { state.paste(clipboard); true }
-                    mod && event.key == Key.Z && event.isShiftPressed -> { state.redo(); true }
-                    mod && event.key == Key.Z -> { state.undo(); true }
-                    mod && event.key == Key.Y -> { state.redo(); true }
-                    event.key == Key.Backspace -> { state.deleteBackward(); true }
-                    event.key == Key.Delete -> { state.deleteForward(); true }
-                    event.key == Key.Enter || event.key == Key.NumPadEnter -> { state.insertText("\n"); true }
-                    event.key == Key.Tab -> { state.insertText("    "); true }
-                    event.key == Key.DirectionLeft -> { state.moveCursorTo(state.cursor.line, state.cursor.col - 1, event.isShiftPressed); true }
-                    event.key == Key.DirectionRight -> { state.moveCursorTo(state.cursor.line, state.cursor.col + 1, event.isShiftPressed); true }
-                    event.key == Key.DirectionUp -> { state.moveCursorTo(state.cursor.line - 1, state.cursor.col, event.isShiftPressed); true }
-                    event.key == Key.DirectionDown -> { state.moveCursorTo(state.cursor.line + 1, state.cursor.col, event.isShiftPressed); true }
-                    event.key == Key.MoveHome -> { state.moveCursorTo(state.cursor.line, 0, event.isShiftPressed); true }
-                    event.key == Key.MoveEnd -> { state.moveCursorTo(state.cursor.line, Int.MAX_VALUE / 2, event.isShiftPressed); true }
-                    else -> {
-                        val cp = event.utf16CodePoint
-                        if (!mod && cp >= 32 && cp != 127) { state.insertText(cp.toChar().toString()); true } else false
-                    }
-                }
-                if (handled) bump()
-                handled
-            }
-            .pointerInput(model, editable) {
-                val charWidth = measurer.measure("M", style).size.width.toFloat().coerceAtLeast(1f)
-                fun posAt(offset: Offset): Pair<Int, Int>? {
-                    val row = (offset.y / (lineHeight * density)).toInt()
-                    val line = model.lines.getOrNull(row) ?: return null
-                    val col = ((offset.x - 64f * density) / charWidth).toInt().coerceIn(0, line.text.length)
-                    return line.index to col
-                }
-                detectTapGestures(
-                    onDoubleTap = { offset -> posAt(offset)?.let { (l, c) -> state.selectWordAt(l, c) }; bump() },
-                    onLongPress = { offset -> posAt(offset)?.let { (l, c) -> state.selectWordAt(l, c) }; bump() },
-                ) { offset ->
-                    focusRequester.requestFocus()
-                    val row = (offset.y / (lineHeight * density)).toInt()
-                    val line = model.lines.getOrNull(row)
-                    if (line != null && line.foldable && offset.x < 56f * density) state.toggleFold(line.index)
-                    else posAt(offset)?.let { (l, c) ->
-                        state.moveCursorTo(l, c)
-                        state.decorations.links.firstOrNull { it.line == l && c in it.start..it.end }
-                            ?.let { link -> onLinkClick?.invoke(link) }
-                    }
-                    bump()
-                }
-            }
-            .pointerInput(model, editable) {
-                val charWidth = measurer.measure("M", style).size.width.toFloat().coerceAtLeast(1f)
-                fun posAt(offset: Offset): Pair<Int, Int>? {
-                    val row = (offset.y / (lineHeight * density)).toInt()
-                    val line = model.lines.getOrNull(row) ?: return null
-                    val col = ((offset.x - 64f * density) / charWidth).toInt().coerceIn(0, line.text.length)
-                    return line.index to col
-                }
-                detectDragGestures(
-                    onDragStart = { offset -> focusRequester.requestFocus(); posAt(offset)?.let { (l, c) -> state.moveCursorTo(l, c) }; bump() },
-                    onDrag = { change, _ -> posAt(change.position)?.let { (l, c) -> state.moveCursorTo(l, c, extendSelection = true) }; bump() },
+    val sessionState: Pair<NativeEditorSession?, String?>? = remember(state, coreReady) {
+        if (!coreReady) {
+            null
+        } else {
+            try {
+                val created = createNativeEditorSession(
+                    state.document.text,
+                    ComposeNativeMeasurer(measurer, style),
                 )
-            }
-    ) {
-        drawRect(theme.background)
-        val charWidth = measurer.measure("M", style).size.width.toFloat().coerceAtLeast(1f)
-        model.lines.forEachIndexed { row, line ->
-            val y = row * lineHeight * density
-            if (y > size.height) return@forEachIndexed
-            val sel = state.selection
-            if (sel != null && line.index in minOf(sel.startLine, sel.endLine)..maxOf(sel.startLine, sel.endLine)) {
-                val from = if (line.index == minOf(sel.startLine, sel.endLine)) (if (sel.startLine <= sel.endLine) sel.startCol else sel.endCol) else 0
-                val to = if (line.index == maxOf(sel.startLine, sel.endLine)) (if (sel.startLine <= sel.endLine) sel.endCol else sel.startCol) else line.text.length
-                drawRect(theme.selection, topLeft = Offset(64f * density + from * charWidth, y), size = Size((to - from).coerceAtLeast(0) * charWidth, lineHeight * density))
-            }
-            val num = measurer.measure((line.index + 1).toString(), style.copy(color = theme.gutter))
-            drawText(num, topLeft = Offset(4f, y))
-            if (line.foldable) drawText(measurer.measure(if (line.folded) ">" else "v", style.copy(color = theme.gutter)), topLeft = Offset(40f * density, y))
-            val layout = measurer.measure(line.text.ifEmpty { " " }, style)
-            drawText(layout, topLeft = Offset(64f * density, y))
-            for (span in line.spans) {
-                val sub = line.text.substring(span.start.coerceIn(0,line.text.length), span.end.coerceIn(0,line.text.length))
-                if (sub.isEmpty()) continue
-                val before = measurer.measure(line.text.substring(0, span.start), style).size.width
-                drawText(measurer.measure(sub, style.copy(color = theme.color(span.kind))), topLeft = Offset(64f * density + before, y))
-            }
-            // decorations: diff bg, diagnostics, inlay, ghost, gutter
-            state.decorations.diff.firstOrNull { it.line == line.index }?.let { d ->
-                val col = when (d.kind) { DiffKind.ADDED -> Color(0x3306D6A0); DiffKind.REMOVED -> Color(0x33EF476F); DiffKind.CONTEXT -> Color.Transparent }
-                drawRect(col, topLeft = Offset(0f, y), size = Size(size.width, lineHeight * density))
-            }
-            for (diag in state.decorations.diagnostics.filter { it.line == line.index }) {
-                val col = when (diag.severity) { DiagnosticSeverity.ERROR -> Color(0xFFEF476F); DiagnosticSeverity.WARNING -> Color(0xFFFFC300); else -> Color(0xFF4CC9F0) }
-                val x1 = 64f * density + diag.start * charWidth; val x2 = 64f * density + diag.end.coerceAtLeast(diag.start + 1) * charWidth
-                drawLine(col, Offset(x1, y + lineHeight * density - 2f), Offset(x2, y + lineHeight * density - 2f), strokeWidth = 2f)
-                drawCircle(col, radius = 4f, center = Offset(56f * density, y + lineHeight * density / 2))
-            }
-            for (hint in state.decorations.inlayHints.filter { it.line == line.index }) {
-                drawText(measurer.measure(hint.text, style.copy(color = theme.gutter)),
-                    topLeft = Offset(64f * density + hint.col * charWidth, y))
-            }
-            for (ghost in state.decorations.ghostText.filter { it.line == line.index }) {
-                drawText(measurer.measure(ghost.text, style.copy(color = theme.gutter.copy(alpha = 0.6f))),
-                    topLeft = Offset(64f * density + ghost.col * charWidth, y))
-            }
-            if (state.options.indentGuides) {
-                val indent = line.text.takeWhile { it == ' ' }.length
-                for (g in 0 until indent / state.options.tabSize.coerceAtLeast(1)) {
-                    val x = 64f * density + g * state.options.tabSize * charWidth
-                    drawLine(theme.gutter.copy(alpha = 0.25f), Offset(x, y), Offset(x, y + lineHeight * density), strokeWidth = 1f)
+                if (created == null) {
+                    null to "compiled core session unavailable on this target"
+                } else {
+                    created to null
                 }
-            }
-            if (editable && state.cursor.line == line.index) {
-                val x = 64f * density + state.cursor.col * charWidth
-                drawLine(theme.cursor, Offset(x, y), Offset(x, y + lineHeight * density), strokeWidth = 2f)
+            } catch (t: Throwable) {
+                null to (t.message ?: t::class.simpleName ?: "unknown error")
             }
         }
     }
+    val session = sessionState?.first
+    DisposableEffect(session) { onDispose { session?.close() } }
+    fun syncNative(active: NativeEditorSession) {
+        state.syncFromNative(active.text, active.cursorLine, active.cursorColumn, active.selection)
+        bump()
     }
-    if (state.options.scrollbarVisible && model.totalLines > 0) {
-        Canvas(Modifier.fillMaxSize()) {
-            val thumbH = (size.height * model.lines.size / model.totalLines).coerceIn(24f, size.height)
-            drawRect(theme.gutter.copy(alpha = 0.5f),
-                topLeft = Offset(size.width - 6f, 0f), size = Size(4f, thumbH))
+    val coreModel = remember(session, tick, viewport, effectiveEditable, theme, state.document, foldedStarts) {
+        session?.let { s ->
+            if (viewport.width > 0 && viewport.height > 0) s.setViewport(viewport.width, viewport.height)
+            s.setReadOnly(!effectiveEditable)
+            for (kind in TokenKind.entries) {
+                s.registerTextStyle(kind.ordinal + 1, theme.color(kind).toArgb(), 0, 0)
+            }
+            // Decoration inputs only: spans/fold ranges go to the core,
+            // which decides layout, visibility and final geometry.
+            s.setBatchLineSpans(encodeBatchLineSpans(BasicSyntaxProvider.spans(state.document)) { it.ordinal + 1 })
+            s.setFoldRegions(encodeFoldRegions(BraceFoldProvider.folds(state.document), foldedStarts))
+            s.renderModel()
         }
     }
-    if (editable && completionProvider != null) {
-        val items = remember(state.document, state.cursor, tick) { state.completions(completionProvider) }
-        if (items.isNotEmpty()) {
-            Box(Modifier.offset(x = 64.dp, y = (state.cursor.line * lineHeight + lineHeight).dp)) {
-                completionPopup(items) { item -> state.acceptCompletion(item); bump() }
+    val currentCoreModel by rememberUpdatedState(coreModel)
+    val loadError = coreError ?: sessionState?.second
+
+    Box(
+        modifier.fillMaxSize().background(theme.background)
+            .onSizeChanged { viewport = it },
+    ) {
+        when {
+            loadError != null -> BasicText(
+                text = "SweetEditor core failed to load: $loadError",
+                style = style.copy(color = theme.keyword),
+                modifier = Modifier.padding(16.dp),
+            )
+            !coreReady || session == null -> BasicText(
+                text = "Loading SweetEditor core…",
+                style = style.copy(color = theme.gutter),
+                modifier = Modifier.padding(16.dp),
+            )
+            else -> {
+                if (effectiveEditable) {
+                    val sel = state.selectionOffsets()
+                    BasicTextField(
+                        value = TextFieldValue(
+                            text = state.document.text,
+                            selection = if (sel != null) {
+                                TextRange(sel.first, sel.second)
+                            } else {
+                                TextRange(state.caretOffset())
+                            },
+                        ),
+                        onValueChange = { v ->
+                            val old = state.document.text
+                            fun lineCol(off: Int): Pair<Int, Int> {
+                                val upto = old.substring(0, off.coerceIn(0, old.length))
+                                return upto.count { it == '\n' } to
+                                    (off - (upto.lastIndexOf('\n') + 1))
+                            }
+                            if (v.text != old) {
+                                var pre = 0
+                                while (pre < minOf(old.length, v.text.length) &&
+                                    old[pre] == v.text[pre]
+                                ) pre++
+                                var suf = 0
+                                while (suf < minOf(old.length - pre, v.text.length - pre) &&
+                                    old[old.length - 1 - suf] == v.text[v.text.length - 1 - suf]
+                                ) suf++
+                                val (sl, sc) = lineCol(pre)
+                                val (el, ec) = lineCol(old.length - suf)
+                                session.setSelection(sl, sc, el, ec)
+                                session.insertText(v.text.substring(pre, v.text.length - suf))
+                            } else if (v.selection.start != v.selection.end ||
+                                v.selection.start != state.caretOffset()
+                            ) {
+                                val (sl, sc) = lineCol(v.selection.start)
+                                val (el, ec) = lineCol(v.selection.end)
+                                session.setSelection(sl, sc, el, ec)
+                            }
+                            syncNative(session)
+                        },
+                        modifier = Modifier.fillMaxSize().focusRequester(focusRequester),
+                        textStyle = TextStyle(
+                            color = Color.Transparent,
+                            fontSize = fontSizeSp.sp,
+                            fontFamily = FontFamily.Monospace,
+                        ),
+                        cursorBrush = SolidColor(Color.Transparent),
+                    )
+                }
+                Canvas(
+                    Modifier.fillMaxSize()
+                        .focusable()
+                        .onPreviewKeyEvent { event ->
+                            if (!effectiveEditable || event.type != KeyEventType.KeyDown) {
+                                return@onPreviewKeyEvent false
+                            }
+                            val mod = event.isCtrlPressed || event.isMetaPressed
+                            fun homeEnd(end: Boolean) {
+                                val line = state.cursor.line
+                                val col = if (end) {
+                                    state.document.lines.getOrElse(line) { "" }.length
+                                } else {
+                                    0
+                                }
+                                if (event.isShiftPressed) {
+                                    val anchor = state.selection
+                                    session.setSelection(
+                                        anchor?.startLine ?: state.cursor.line,
+                                        anchor?.startCol ?: state.cursor.col,
+                                        line,
+                                        col,
+                                    )
+                                } else {
+                                    session.setCursor(line, col)
+                                }
+                                syncNative(session)
+                            }
+                            val handled = when {
+                                mod && event.key == Key.A -> { session.selectAll(); syncNative(session); true }
+                                mod && event.key == Key.C -> { state.copy(clipboard); true }
+                                mod && event.key == Key.X -> {
+                                    state.copy(clipboard); session.backspace(); syncNative(session); true
+                                }
+                                mod && event.key == Key.V -> {
+                                    clipboard.read()?.let { session.insertText(it); syncNative(session) }; true
+                                }
+                                mod && event.key == Key.Z && event.isShiftPressed -> {
+                                    session.redo(); syncNative(session); true
+                                }
+                                mod && event.key == Key.Z -> { session.undo(); syncNative(session); true }
+                                mod && event.key == Key.Y -> { session.redo(); syncNative(session); true }
+                                event.key == Key.Backspace -> { session.backspace(); syncNative(session); true }
+                                event.key == Key.Delete -> { session.deleteForward(); syncNative(session); true }
+                                event.key == Key.Enter || event.key == Key.NumPadEnter -> {
+                                    session.insertText("\n"); syncNative(session); true
+                                }
+                                event.key == Key.Tab -> { session.insertText("    "); syncNative(session); true }
+                                event.key == Key.DirectionLeft -> {
+                                    session.moveCursor(0, event.isShiftPressed); syncNative(session); true
+                                }
+                                event.key == Key.DirectionRight -> {
+                                    session.moveCursor(1, event.isShiftPressed); syncNative(session); true
+                                }
+                                event.key == Key.DirectionUp -> {
+                                    session.moveCursor(2, event.isShiftPressed); syncNative(session); true
+                                }
+                                event.key == Key.DirectionDown -> {
+                                    session.moveCursor(3, event.isShiftPressed); syncNative(session); true
+                                }
+                                event.key == Key.MoveHome -> { homeEnd(end = false); true }
+                                event.key == Key.MoveEnd -> { homeEnd(end = true); true }
+                                else -> {
+                                    val cp = event.utf16CodePoint
+                                    if (!mod && cp >= 32 && cp != 127) {
+                                        session.insertText(cp.toChar().toString())
+                                        syncNative(session)
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                }
+                            }
+                            if (handled) bump()
+                            handled
+                        }
+                        .pointerInput(session, effectiveEditable) {
+                            fun selectWordAt(offset: Offset) {
+                                currentCoreModel?.positionAt(offset)?.let { (l, c) ->
+                                    state.wordRangeAt(l, c)?.let { range ->
+                                        session.setSelection(
+                                            range.startLine, range.startCol,
+                                            range.endLine, range.endCol,
+                                        )
+                                        syncNative(session)
+                                    }
+                                }
+                                bump()
+                            }
+                            detectTapGestures(
+                                onDoubleTap = { offset -> selectWordAt(offset) },
+                                onLongPress = { offset -> selectWordAt(offset) },
+                            ) { offset ->
+                                focusRequester.requestFocus()
+                                val marker = currentCoreModel?.foldMarkers?.firstOrNull { m ->
+                                    offset.x in (m.x - 12f)..(m.x + m.width + 12f) &&
+                                        offset.y in (m.y - 12f)..(m.y + m.height + 12f)
+                                }
+                                if (marker != null) {
+                                    foldedStarts = if (marker.logicalLine in foldedStarts) {
+                                        foldedStarts - marker.logicalLine
+                                    } else {
+                                        foldedStarts + marker.logicalLine
+                                    }
+                                    session.toggleFold(marker.logicalLine)
+                                    syncNative(session)
+                                } else {
+                                    currentCoreModel?.positionAt(offset)?.let { (l, c) ->
+                                        session.setCursor(l, c)
+                                        syncNative(session)
+                                        state.decorations.links
+                                            .firstOrNull { it.line == l && c in it.start..it.end }
+                                            ?.let { link -> onLinkClick?.invoke(link) }
+                                    }
+                                }
+                                bump()
+                            }
+                        }
+                        .pointerInput(session, effectiveEditable) {
+                            detectDragGestures(
+                                onDragStart = { offset ->
+                                    focusRequester.requestFocus()
+                                    currentCoreModel?.positionAt(offset)?.let { (l, c) ->
+                                        dragAnchor = l to c
+                                        session.setCursor(l, c)
+                                        syncNative(session)
+                                    }
+                                    bump()
+                                },
+                                onDrag = { change, _ ->
+                                    currentCoreModel?.positionAt(change.position)?.let { (l, c) ->
+                                        val anchor = dragAnchor
+                                            ?: (state.cursor.line to state.cursor.col)
+                                        session.setSelection(anchor.first, anchor.second, l, c)
+                                        syncNative(session)
+                                    }
+                                    bump()
+                                },
+                                onDragEnd = { dragAnchor = null },
+                                onDragCancel = { dragAnchor = null },
+                            )
+                        },
+                ) {
+                    if (coreModel != null) {
+                        drawCoreRenderModel(coreModel, measurer, style, theme)
+                    } else {
+                        drawRect(theme.background)
+                    }
+                }
+                if (effectiveEditable && completionProvider != null) {
+                    val items = remember(state.document, state.cursor, tick) {
+                        state.completions(completionProvider)
+                    }
+                    if (items.isNotEmpty()) {
+                        val density = LocalDensity.current.density
+                        val popupX = coreModel?.let { (it.cursor.x / density).dp } ?: 64.dp
+                        val popupY = coreModel?.let {
+                            ((it.cursor.y + it.cursor.height) / density).dp
+                        } ?: (state.cursor.line * lineHeight + lineHeight).dp
+                        Box(Modifier.offset(x = popupX, y = popupY)) {
+                            completionPopup(items) { item ->
+                                val range = state.completionPrefixRange()
+                                session.setSelection(
+                                    range.startLine, range.startCol,
+                                    range.endLine, range.endCol,
+                                )
+                                if (item.snippet) {
+                                    val expanded = expandSnippet(item.insertText)
+                                    session.insertText(expanded.text)
+                                    syncNative(session)
+                                    expanded.tabstops.firstOrNull()?.let { tabstop ->
+                                        val before = expanded.text.substring(
+                                            0,
+                                            tabstop.coerceIn(0, expanded.text.length),
+                                        )
+                                        val line = range.startLine + before.count { it == '\n' }
+                                        val col = if ('\n' in before) {
+                                            before.length - (before.lastIndexOf('\n') + 1)
+                                        } else {
+                                            range.startCol + before.length
+                                        }
+                                        session.setCursor(line, col)
+                                        syncNative(session)
+                                    }
+                                } else {
+                                    session.insertText(item.insertText)
+                                    syncNative(session)
+                                }
+                                bump()
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
+/**
+ * Pointer position to logical (line, column) from the core render model
+ * alone: nearest visual line by its line-number anchor, then column by
+ * walking that line's document runs (TEXT/WHITESPACE/TAB/LINK) in x
+ * order. Inlay/phantom/fold-placeholder/code-lens runs carry no
+ * document columns and are skipped; wrapped segments add the document
+ * length of earlier segments of the same logical line.
+ */
+private fun CoreRenderModel.positionAt(offset: Offset): Pair<Int, Int>? {
+    if (lines.isEmpty()) return null
+    val (index, line) = lines.withIndex().minByOrNull { (_, candidate) ->
+        val anchor = if (candidate.lineNumberY != 0f) {
+            candidate.lineNumberY
+        } else {
+            candidate.runs.firstOrNull()?.y ?: 0f
+        }
+        abs(anchor - offset.y)
+    } ?: return null
+    fun isDocumentRun(type: Int): Boolean = type == 0 || type == 1 || type == 2 || type == 8
+    var col = 0
+    for (earlier in lines.subList(0, index)) {
+        if (earlier.logicalLine == line.logicalLine) {
+            col += earlier.runs.filter { isDocumentRun(it.type) }.sumOf { it.text.length }
+        }
+    }
+    for (run in line.runs.sortedBy { it.x }) {
+        if (!isDocumentRun(run.type)) continue
+        val start = run.x + run.margin + run.padding
+        val end = start + run.width
+        if (offset.x < start) return line.logicalLine to col
+        if (offset.x <= end) {
+            val fraction = if (run.width > 0f) {
+                ((offset.x - start) / run.width).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            return line.logicalLine to col + (fraction * run.text.length).roundToInt()
+        }
+        col += run.text.length
+    }
+    return line.logicalLine to col
+}
+
 /** Default completion popup (slot-overridable in [SweetEditorView]). */
 @Composable
-public fun DefaultCompletionPopup(items: List<CompletionItem>, theme: SweetEditorTheme, onPick: (CompletionItem) -> Unit) {
+public fun DefaultCompletionPopup(
+    items: List<CompletionItem>,
+    theme: SweetEditorTheme,
+    onPick: (CompletionItem) -> Unit,
+) {
     Column(Modifier.background(theme.background).padding(4.dp)) {
         items.take(8).forEach { item ->
             BasicText(

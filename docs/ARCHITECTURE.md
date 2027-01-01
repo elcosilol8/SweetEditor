@@ -1,6 +1,20 @@
 # SweetEditor Compose — arquitectura propia (rotalexdev)
 
 > Estado: diseño v1, sin publicar. Fecha: 2026-12-31.
+> **Estado vigente (2027-01-01, decisión de la dueña): sin motor Kotlin y
+> sin fallback en ningún target.** El core MIT compilado es el único editor
+> en todos los targets: Android/JVM vía JNI, iOS vía cinterop (librería
+> estática) y JS/Wasm vía el módulo C ABI compilado con Emscripten, cargado
+> con `preloadSweetEditorCore` tras un placeholder; si la carga o la sesión
+> fallan, la vista muestra un estado de error, nunca un editor degradado.
+> `SweetEditorState` es solo snapshot/decoraciones/completion/search
+> sincronizado desde la sesión del core, y `BasicSyntaxProvider` /
+> `BraceFoldProvider` son solo inputs de decoración (spans/rangos de fold)
+> para el core. Esto reemplaza toda mención histórica de este documento a
+> fallback pure-Kotlin, `EditorEngine`/`KotlinEditorEngine`, render en
+> Kotlin, read-only v1 y targets solo Android/JVM; el resto del documento
+> se conserva como registro de diseño.
+>
 > Licencia del wrapper: **Apache-2.0**. Core nativo de terceros: **MIT** (atribución obligatoria, ver §15).
 > Regla dura: **cero código de `lumkit`** — ni fuentes, ni API copiada, ni nombres de paquetes suyos.
 > Este documento diseña un wrapper propio sobre la C API pública del core MIT.
@@ -10,16 +24,16 @@
 
 | Decisión | Elección |
 |---|---|
-| Qué es | Librería KMP (Android + desktop JVM) que renderiza código en Compose Canvas, read-only en v1 |
-| Qué no es | Un editor editable, un IDE, un fork de lumkit, un port de su API |
-| Motor | Core nativo MIT vía JNI cuando está presente; **fallback pure-Kotlin** con la misma API cuando no |
-| Render | Un solo renderer Compose Canvas que consume un `RenderModel` inmutable; no sabe si vino de nativo o de Kotlin |
+| Qué es | Librería KMP (Android, JVM, iOS, JS, Wasm) editable, renderizada en Compose Canvas desde el core compilado |
+| Qué no es | Un IDE, un fork de lumkit, un port de su API, un editor Kotlin propio |
+| Motor | Core MIT compilado en todos los targets (JNI Android/JVM, cinterop iOS, Emscripten C ABI JS/Wasm); **sin fallback** |
+| Render | Un solo renderer Compose Canvas que pinta el `CoreRenderModel` del core compilado, sin re-derivar layout en Kotlin |
 | Superficie v1 | Syntax highlight, folding, selección, copiar, scroll, zoom de fuente, tabs por archivo (integración, no widget impuesto) |
 | Autocomplete | Arquitectura de provider definida y **apagada** en v1 (`enabled = false`, sin UI, sin invocación) |
 | Publicación | GitHub Packages primero, Maven Central después; gratis; **no publicar en esta etapa** |
 | Consumidores | Lutter y anything-preview, vía estado por archivo, sin acoplamiento a ninguno de los dos |
 
-La idea central: **el core nativo es un acelerador reemplazable, no la API**. Si mañana el core cambia, desaparece o no carga en una plataforma, la app sigue funcionando con el motor Kotlin y la misma UI. Eso es lo que hace viable publicar esto como librería propia y no como dependencia frágil de un binario ajeno.
+La idea central vigente: **el core compilado es el único editor**; Kotlin solo aporta la API Compose, el snapshot/decoraciones y los inputs de decoración. Si el core no carga en una plataforma, eso es un error visible de empaquetado, no un modo degradado silencioso.
 
 ---
 
@@ -35,7 +49,7 @@ La idea central: **el core nativo es un acelerador reemplazable, no la API**. Si
 - Zoom de tamaño de fuente (pinch en Android, `Ctrl+rueda` / `Ctrl +/-` en desktop) sin re-layout completo innecesario.
 - Integración **tabs-per-file**: un estado de editor por archivo, retenido al cambiar de tab (scroll, selección, folds).
 - Temas claro/oscuro definidos por el host (tokens, no colores hardcodeados).
-- Fallback pure-Kotlin completo para todo lo anterior.
+- Core compilado en todos los targets; sin fallback Kotlin.
 
 ### 1.2 Fuera de v1 (explícito, no diferido en silencio)
 
@@ -51,10 +65,10 @@ La idea central: **el core nativo es un acelerador reemplazable, no la API**. Si
 ### 1.3 Principios
 
 1. **API propia y chica.** Todo lo público pasa por `explicitApi()`; lo interno es `internal`.
-2. **Render model inmutable y testeable** sin Compose y sin nativo.
-3. **Nativo opcional en runtime.** Ausencia de `.so`/`.dll`/`.dylib` nunca es crash: es fallback.
+2. **Render model del core** (`CoreRenderModel`), decodificado y testeable sin Compose.
+3. **Core compilado obligatorio en runtime.** Si no carga, estado de error visible; nunca fallback.
 4. **Sin dependencias pesadas.** Compose + coroutines; nada más en runtime.
-5. **Determinismo:** mismo texto + mismo tema + mismo ancho ⇒ mismo `RenderModel`. Testeable con goldens.
+5. **Determinismo:** mismo texto + mismo tema + mismo ancho ⇒ mismo `CoreRenderModel` del core.
 6. **El host manda:** tema, fuente, tabs, portapapeles y ciclo de vida son del host; la librería no impone Material ni navegación.
 
 ---
@@ -409,7 +423,7 @@ El host decide: `createEngine()` para “lo mejor disponible”, o `KotlinEditor
 
 ---
 
-## 9. Fallback pure-Kotlin
+## 9. ~~Fallback pure-Kotlin~~ (eliminado 2027-01-01; ver banner inicial)
 
 `KotlinEditorEngine` implementa el mismo `EditorEngine` sin nativo:
 

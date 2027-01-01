@@ -1,6 +1,9 @@
 # iOS cinterop against the MIT core C header (submodule external/SweetEditor).
-# Not wired into the build yet (owner approval gate, docs/NATIVE_LINKING.md).
+# Package matches the imports in iosMain NativeEditorSessionIos.kt.
+# The static library is built by CI into build/native-ios/<target>/ and
+# found through the per-target -libraryPath in build.gradle.kts.
 headers = sweeteditor/c_api.h
 headerFilter = sweeteditor/*
 package = io.github.rotalexdev.sweeteditor.native.cinterop
-compilerOpts = -Iexternal/SweetEditor/include
+staticLibraries = libsweeteditor.a
+compilerOpts = -I../external/SweetEditor/include

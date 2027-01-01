@@ -48,19 +48,17 @@ public class MonospaceMeasurer(private val charWidth: Float = 8.4f, private val 
     override fun fontMetrics(): Pair<Float, Float> = ascent to descent
 }
 
-/** One batch text edit (UTF-16 offsets), applied atomically. */
-public data class TextEdit(public val start: Int, public val end: Int, public val newText: String)
-
-/** Search match range. */
+/** Search match range (UTF-16 offsets) in the document snapshot. */
 public data class SearchMatch(public val start: Int, public val end: Int)
 
-/** Immutable UI snapshot for state-hoisting hosts. */
+/**
+ * Immutable UI snapshot for state-hoisting hosts. Undo/redo availability
+ * is not mirrored: the compiled core session owns the undo stack.
+ */
 public data class EditorUiState(
     public val document: EditorDocument,
     public val cursor: Cursor,
     public val selection: Selection?,
     public val readOnly: Boolean,
-    public val canUndo: Boolean,
-    public val canRedo: Boolean,
     public val decorations: EditorDecorations,
 )

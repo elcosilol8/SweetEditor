@@ -1,0 +1,204 @@
+package io.github.rotalexdev.sweeteditor.core
+
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class CoreProtocolTest {
+
+    /** Hand-built little-endian writer mirroring the core protocol primitives. */
+    private class Bytes {
+        private val out = mutableListOf<Byte>()
+        fun i32(v: Int): Bytes = apply {
+            out.add(v.toByte()); out.add((v ushr 8).toByte())
+            out.add((v ushr 16).toByte()); out.add((v ushr 24).toByte())
+        }
+        fun f32(v: Float): Bytes = i32(v.toRawBits())
+        fun bool(v: Boolean): Bytes = i32(if (v) 1 else 0)
+        fun str(s: String): Bytes = apply {
+            val utf8 = s.encodeToByteArray()
+            i32(utf8.size)
+            utf8.forEach { out.add(it) }
+        }
+        fun build(): ByteArray = ByteArray(out.size) { out[it] }
+    }
+
+    private fun scrollbar(b: Bytes, visible: Boolean, alpha: Float) {
+        b.bool(visible).f32(alpha).bool(true)
+            .f32(1f).f32(2f).f32(3f).f32(4f) // track rect
+            .f32(5f).f32(6f).f32(7f).f32(8f) // thumb rect
+    }
+
+    private fun sampleModelBytes(): ByteArray {
+        val b = Bytes()
+        b.f32(48.5f).bool(true).f32(10f).f32(20f) // splitX, splitLineVisible, scrollX, scrollY
+        b.f32(800f).f32(600f) // viewport size
+        b.f32(0f).f32(40f) // current line point
+        b.i32(1) // currentLineRenderMode
+        b.i32(1) // lines count
+        // VisualLine
+        b.i32(3).i32(0).f32(4f).f32(42f) // logicalLine, wrapIndex, line number position
+        b.i32(2) // runs count
+        // run 1: TEXT "val"
+        b.i32(0).f32(52f).f32(42f).str("val")
+            .i32(0xFF112233.toInt()).i32(0).i32(1) // color, background, fontStyle
+            .i32(0).i32(0) // iconId, colorValue
+            .f32(24f).f32(0f).f32(0f).bool(false) // width, padding, margin, active
+        // run 2: INLAY_HINT with multibyte UTF-8
+        b.i32(4).f32(76f).f32(42f).str(": Int ✓")
+            .i32(0xFF445566.toInt()).i32(0xFF000000.toInt()).i32(2)
+            .i32(7).i32(0xFF00FF00.toInt())
+            .f32(40f).f32(2f).f32(3f).bool(true)
+        b.i32(0).bool(true).i32(2).i32(4) // kind, ownsGutter, foldState, lineNumber
+        b.i32(0xFF101010.toInt()).i32(0xFF202020.toInt()) // line/gutter background
+        // Cursor
+        b.i32(3).i32(5).f32(92f).f32(42f).f32(18f).bool(true).bool(false)
+        // rangeEffects: one
+        b.i32(1)
+        b.f32(52f).f32(42f).f32(24f).f32(18f) // rect
+            .i32(0) // kind SELECTION
+            .i32(1).i32(2).i32(3).i32(4).i32(5) // style colors + underline style
+        // selection handles
+        b.f32(52f).f32(60f).f32(18f).bool(true)
+        b.f32(76f).f32(60f).f32(18f).bool(false)
+        // guideSegments: one
+        b.i32(1)
+        b.i32(0).i32(1).i32(2).f32(60f).f32(0f).f32(60f).f32(100f).bool(true)
+        b.i32(2) // maxGutterIcons
+        // gutterIcons: one
+        b.i32(1)
+        b.i32(3).i32(9).f32(2f).f32(42f).f32(16f).f32(16f)
+        // foldMarkers: one
+        b.i32(1)
+        b.i32(3).i32(2).f32(20f).f32(42f).f32(12f).f32(12f)
+        scrollbar(b, visible = true, alpha = 0.5f)
+        scrollbar(b, visible = false, alpha = 0f)
+        b.bool(true).bool(true).i32(1) // gutterSticky, gutterVisible, pointerCursorType TEXT
+        return b.build()
+    }
+
+    @Test
+    fun decodesHandBuiltRenderModel() {
+        val model = decodeCoreRenderModel(sampleModelBytes())
+        assertEquals(48.5f, model.splitX)
+        assertTrue(model.splitLineVisible)
+        assertEquals(10f, model.scrollX)
+        assertEquals(20f, model.scrollY)
+        assertEquals(800f, model.viewportWidth)
+        assertEquals(600f, model.viewportHeight)
+        assertEquals(0f, model.currentLineX)
+        assertEquals(40f, model.currentLineY)
+        assertEquals(1, model.currentLineRenderMode)
+
+        assertEquals(1, model.lines.size)
+        val line = model.lines[0]
+        assertEquals(3, line.logicalLine)
+        assertEquals(0, line.wrapIndex)
+        assertEquals(4f, line.lineNumberX)
+        assertEquals(42f, line.lineNumberY)
+        assertEquals(0, line.kind)
+        assertTrue(line.ownsGutterSemantics)
+        assertEquals(2, line.foldState)
+        assertEquals(4, line.lineNumber)
+        assertEquals(0xFF101010.toInt(), line.lineBackgroundColor)
+        assertEquals(0xFF202020.toInt(), line.gutterBackgroundColor)
+
+        assertEquals(2, line.runs.size)
+        val run = line.runs[0]
+        assertEquals(0, run.type)
+        assertEquals(52f, run.x)
+        assertEquals(42f, run.y)
+        assertEquals("val", run.text)
+        assertEquals(0xFF112233.toInt(), run.color)
+        assertEquals(0, run.backgroundColor)
+        assertEquals(1, run.fontStyle)
+        assertEquals(24f, run.width)
+        assertFalse(run.active)
+        val inlay = line.runs[1]
+        assertEquals(4, inlay.type)
+        assertEquals(": Int ✓", inlay.text)
+        assertEquals(7, inlay.iconId)
+        assertEquals(0xFF00FF00.toInt(), inlay.colorValue)
+        assertEquals(2f, inlay.padding)
+        assertEquals(3f, inlay.margin)
+        assertTrue(inlay.active)
+
+        assertEquals(CoreCursor(3, 5, 92f, 42f, 18f, true, false), model.cursor)
+        assertEquals(
+            listOf(CoreRangeEffect(52f, 42f, 24f, 18f, 0, 1, 2, 3, 4, 5)),
+            model.rangeEffects,
+        )
+        assertEquals(CoreSelectionHandle(52f, 60f, 18f, true), model.selectionStartHandle)
+        assertEquals(CoreSelectionHandle(76f, 60f, 18f, false), model.selectionEndHandle)
+        assertEquals(
+            listOf(CoreGuideSegment(0, 1, 2, 60f, 0f, 60f, 100f, true)),
+            model.guideSegments,
+        )
+        assertEquals(2, model.maxGutterIcons)
+        assertEquals(listOf(CoreGutterIcon(3, 9, 2f, 42f, 16f, 16f)), model.gutterIcons)
+        assertEquals(listOf(CoreFoldMarker(3, 2, 20f, 42f, 12f, 12f)), model.foldMarkers)
+        assertEquals(
+            CoreScrollbar(true, 0.5f, true, 1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f),
+            model.verticalScrollbar,
+        )
+        assertFalse(model.horizontalScrollbar.visible)
+        assertTrue(model.gutterSticky)
+        assertTrue(model.gutterVisible)
+        assertEquals(1, model.pointerCursorType)
+    }
+
+    @Test
+    fun rejectsTrailingAndTruncatedPayloads() {
+        val bytes = sampleModelBytes()
+        assertFailsWith<IllegalArgumentException> { decodeCoreRenderModel(bytes + byteArrayOf(0)) }
+        assertFailsWith<IllegalArgumentException> { decodeCoreRenderModel(bytes.copyOf(bytes.size - 1)) }
+        assertFailsWith<IllegalArgumentException> { decodeCoreRenderModel(ByteArray(0)) }
+        // Implausible list count (lines) must fail instead of allocating.
+        val corrupt = bytes.copyOf()
+        val linesCountOffset = 9 * 4
+        corrupt[linesCountOffset] = 0xFF.toByte()
+        corrupt[linesCountOffset + 1] = 0xFF.toByte()
+        assertFailsWith<IllegalArgumentException> { decodeCoreRenderModel(corrupt) }
+    }
+
+    @Test
+    fun encodesBatchLineSpansGroupedByLine() {
+        val encoded = encodeBatchLineSpans(
+            listOf(
+                SyntaxSpan(line = 0, start = 0, end = 3, kind = TokenKind.KEYWORD),
+                SyntaxSpan(line = 2, start = 4, end = 9, kind = TokenKind.STRING),
+                SyntaxSpan(line = 0, start = 4, end = 5, kind = TokenKind.NUMBER),
+            ),
+        ) { kind -> kind.ordinal + 10 }
+        val expected = Bytes()
+            .i32(0) // layer
+            .i32(2) // entries
+            .i32(0).i32(2) // line 0, two spans
+            .i32(0).i32(3).i32(10) // column, length, styleId KEYWORD
+            .i32(4).i32(1).i32(12) // NUMBER
+            .i32(2).i32(1) // line 2, one span
+            .i32(4).i32(5).i32(11) // STRING
+            .build()
+        assertContentEquals(expected, encoded)
+        assertContentEquals(
+            Bytes().i32(0).i32(0).build(),
+            encodeBatchLineSpans(emptyList()) { 0 },
+        )
+    }
+
+    @Test
+    fun encodesFoldRegionsWithByteFlag() {
+        val encoded = encodeFoldRegions(
+            listOf(FoldRange(0, 4), FoldRange(6, 9)),
+            collapsed = setOf(6),
+        )
+        val expected = Bytes().i32(2)
+            .i32(0).i32(4).build() + byteArrayOf(0) +
+            Bytes().i32(6).i32(9).build() + byteArrayOf(1)
+        assertContentEquals(expected, encoded)
+        assertContentEquals(Bytes().i32(0).build(), encodeFoldRegions(emptyList(), emptySet()))
+    }
+}

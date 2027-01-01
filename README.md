@@ -9,10 +9,18 @@ Transfer to `rotalexdev` and Maven publication happen only when the owner decide
 
 ## Scope v1
 Code surface: syntax highlighting, folding, selection, copy, tabs-per-file
-state, autocomplete provider architecture (off), plus editable basics
+state, autocomplete provider architecture, plus editable basics
 (insert/delete, caret/drag selection, clipboard, undo/redo, hardware keys).
-Pure-Kotlin engine fallback; native engine behind the same `EditorEngine`
-interface. Soft-keyboard IME on all targets via Compose text input.
+The compiled MIT core is the only editor on every target: it owns the
+document, cursor/selection, undo stack, folding and layout, and the
+Compose Canvas paints its render model verbatim. There is no Kotlin
+engine and no fallback: `SweetEditorState` is only the snapshot /
+decorations / completion / search mirror of the core session, and
+`BasicSyntaxProvider`/`BraceFoldProvider` only produce decoration
+inputs (spans/fold ranges) for the core. Soft-keyboard IME on all
+targets via Compose text input. While the core preloads the view shows
+a placeholder text; if loading or session creation fails it shows an
+error state instead of a degraded editor.
 
 ## Targets and limits
 
@@ -22,15 +30,23 @@ simulator arm64, JS (browser + Node) and Wasm/JS (browser + Node). CI runs
 JVM, JS/Node and Wasm/Node tests plus Android compilation on Ubuntu, and iOS
 device/simulator compilation plus simulator tests on a macOS runner.
 
-Native core: CI builds the JNI library (desktop JVM + Android arm64) and
-the iOS simulator static library from the submodule, with a real JVM
-document round-trip test. Packaging natives into AAR/jar and iOS cinterop
-wiring are the remaining steps (docs/NATIVE_LINKING.md). JS/Wasm use the
-declared pure-Kotlin fallback. `sweeteditor-native` attempts `System.loadLibrary` on Android/JVM
-and reports unavailable elsewhere; every target currently renders through
-the pure-Kotlin engine. Browser tests (Karma) are not run in CI yet: JS is test-verified on Node for
-all modules, Wasm on Node for core/native, and compose/Wasm is
-compile-verified (main+test) because Skiko cannot load in Node. No Maven publication yet.
+Compiled core on every target (docs/NATIVE_LINKING.md): Android/JVM via
+JNI (the owner's RotaBlock JNI Gradle plugin, vendored `build-logic`,
+`dev.rotalexdev.sweeteditor.jni`, because the AGP 9 KMP library plugin
+has no `externalNativeBuild`): the AAR carries `jniLibs` for
+`arm64-v8a` + `x86_64` (the ABIs with a simdutf prebuilt) and the JVM
+jar carries the host library under `jni/<classifier>/` (CI:
+`jni/linux-x86_64/`), both verified in CI with `unzip -l`. iOS
+(`iosArm64` + `iosSimulatorArm64`) links the core static library via
+cinterop (`-lc++`); CI builds it for device and simulator before
+compiling. JS/Wasm run the same core compiled with Emscripten as a
+C ABI module, loaded through `preloadSweetEditorCore` before any
+session is created. Limits: desktop classifiers other than
+linux-x86_64 are not built in CI yet, and a core that fails to load is
+an error state, never a fallback editor. Browser tests (Karma) are not
+run in CI yet: JS is test-verified on Node for all modules, Wasm on
+Node for core/native, and compose/Wasm is compile-verified (main+test)
+because Skiko cannot load in Node. No Maven publication yet.
 
 ## License
 Wrapper code: Apache-2.0 (see LICENSE). Native core: MIT, attribution in NOTICE.

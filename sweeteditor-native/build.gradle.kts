@@ -1,17 +1,108 @@
-plugins { alias(libs.plugins.dokka); alias(libs.plugins.kotlin.multiplatform); alias(libs.plugins.android.kmp.library) }
+plugins {
+    alias(libs.plugins.dokka)
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.kmp.library)
+    // Owner's JNI plugin (vendored build-logic): the AGP 9 KMP library
+    // plugin has no externalNativeBuild, so CMake + AAR jniLibs / jar
+    // jni/<classifier> packaging goes through this plugin instead.
+    id("dev.rotalexdev.sweeteditor.jni")
+}
+
+// Only ABIs with a simdutf prebuilt in the core: arm64-v8a + x86_64.
+// abis.set(...) replaces the plugin convention (all four ABIs); the
+// arm64V8a()/x86_64() helpers only add to that convention.
+sweetEditorJni {
+    android {
+        cmakeLists.set("src/androidMain/jni/CMakeLists.txt")
+        minSdk.set(24)
+        abis.set(setOf("arm64-v8a", "x86_64"))
+    }
+    jvm {
+        cmakeLists.set("src/jvmMain/jni/CMakeLists.txt")
+    }
+}
+
+// JS/Wasm run the compiled MIT core: the Emscripten C ABI module shipped
+// in the submodule (prebuilt/wasm/sweeteditor_c_abi.js + .wasm). Copy it
+// into the js/wasmJs resources so Node tests load it from
+// processedResources and browser bundles serve it next to the JS (the
+// module locates its .wasm relative to its own URL). A missing submodule
+// only warns here; preload and the web round-trip tests then fail loud,
+// because there is no Kotlin fallback engine.
+val sweetEditorCoreWasmDir =
+    rootProject.layout.projectDirectory.dir("external/SweetEditor/prebuilt/wasm")
+val copySweetEditorCoreWebResources by tasks.registering(Copy::class) {
+    from(sweetEditorCoreWasmDir) {
+        include("sweeteditor_c_abi.js", "sweeteditor_c_abi.wasm")
+    }
+    into(layout.buildDirectory.dir("generated/sweeteditor-core-web-resources"))
+    doFirst {
+        val js = sweetEditorCoreWasmDir.file("sweeteditor_c_abi.js").asFile
+        val wasm = sweetEditorCoreWasmDir.file("sweeteditor_c_abi.wasm").asFile
+        if (!js.isFile || !wasm.isFile) {
+            logger.warn(
+                "SweetEditor compiled core web artifacts missing under " +
+                    "${sweetEditorCoreWasmDir.asFile}; JS/Wasm preload will fail " +
+                    "until the external/SweetEditor submodule is checked out.",
+            )
+        }
+    }
+}
+
 kotlin {
     explicitApi()
+    // Shared webMain/webTest for js + wasmJs: session logic over the
+    // Emscripten module is identical, only the JS interop actuals differ.
+    applyDefaultHierarchyTemplate {
+        common {
+            group("web") {
+                withJs()
+                withWasmJs()
+            }
+        }
+    }
     jvm()
     android { namespace = "io.github.rotalexdev.sweeteditor.native"; compileSdk = 37; minSdk = 24 }
-    iosArm64()
-    iosSimulatorArm64()
+    // iOS cinterop against the MIT core. The static library is built by CI
+    // (macOS job) into <root>/build/native-ios/<target>/libsweeteditor.a
+    // before any iOS compile/test; locally, build it the same way first
+    // (see docs/NATIVE_LINKING.md). One shared def, per-target -libraryPath.
+    iosArm64 {
+        compilations.getByName("main") {
+            cinterops.create("sweeteditor") {
+                defFile(file("src/nativeInterop/cinterop/sweeteditor.def"))
+                includeDirs(rootProject.file("external/SweetEditor/include"))
+                extraOpts("-libraryPath", rootProject.file("build/native-ios/iosArm64").absolutePath)
+            }
+        }
+        binaries.all { linkerOpts("-lc++") }
+    }
+    iosSimulatorArm64 {
+        compilations.getByName("main") {
+            cinterops.create("sweeteditor") {
+                defFile(file("src/nativeInterop/cinterop/sweeteditor.def"))
+                includeDirs(rootProject.file("external/SweetEditor/include"))
+                extraOpts("-libraryPath", rootProject.file("build/native-ios/iosSimulatorArm64").absolutePath)
+            }
+        }
+        binaries.all { linkerOpts("-lc++") }
+    }
     js(IR) { browser(); nodejs() }
     wasmJs { browser(); nodejs() }
     sourceSets {
         commonMain { dependencies { api(project(":sweeteditor-core")) } }
         commonTest { dependencies { implementation(kotlin("test")) } }
+        // Compiled core module as a resource of both web targets.
+        jsMain { resources.srcDir(copySweetEditorCoreWebResources) }
+        wasmJsMain { resources.srcDir(copySweetEditorCoreWebResources) }
     }
 }
+
+// srcDir(task) already wires the dependency; name the process-resources
+// tasks explicitly so the copy also runs for test/browser packaging
+// paths that resolve resources without the source-set output.
+tasks.matching { it.name == "jsProcessResources" || it.name == "wasmJsProcessResources" }
+    .configureEach { dependsOn(copySweetEditorCoreWebResources) }
 
 tasks.withType<Test> {
     System.getenv("SWEETEDITOR_LIBDIR")?.let { systemProperty("java.library.path", it) }

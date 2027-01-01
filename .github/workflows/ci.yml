@@ -17,17 +17,52 @@ jobs:
           test -f LICENSE && test -f NOTICE
       - name: JVM tests (all modules)
         run: ./gradlew :sweeteditor-core:jvmTest :sweeteditor-compose:jvmTest :sweeteditor-native:jvmTest :sample:compileKotlinJvm --stacktrace
+      # Native JS/Wasm tests include the compiled-core session round-trip
+      # (webTest: preloadSweetEditorCore + insert + renderModel lines
+      # non-empty) against the Emscripten module copied from the
+      # submodule prebuilt into js/wasmJs resources. No Kotlin fallback:
+      # a missing module fails preload and therefore the test.
       - name: JS tests on Node (all modules)
         run: ./gradlew :sweeteditor-core:jsNodeTest :sweeteditor-compose:jsNodeTest :sweeteditor-native:jsNodeTest --stacktrace
       # Compose/Wasm loads Skiko, which cannot fetch its wasm in Node;
       # compose is compile-verified (main+test) here and needs a browser
       # (Karma) harness for runtime tests. Core/native run on Node.
+      # Browser/Karma runtime tests for the web core are not run yet.
       - name: Wasm tests on Node (core+native) + compose compile
         run: ./gradlew :sweeteditor-core:wasmJsNodeTest :sweeteditor-native:wasmJsNodeTest :sweeteditor-compose:compileTestKotlinWasmJs --stacktrace
       - name: Dokka API docs
         run: ./gradlew :sweeteditor-core:dokkaHtml :sweeteditor-compose:dokkaHtml :sweeteditor-native:dokkaHtml --stacktrace
+      # publishToMavenLocal packages the Android AAR and the JVM jar; the
+      # sweeteditor-jni plugin CMake-builds libsweeteditor_jni.so for
+      # arm64-v8a + x86_64 (AAR jniLibs) and for the host (jar
+      # jni/linux-x86_64) as part of that packaging.
       - name: Publish to Maven local (packaging check, no remote publish)
         run: ./gradlew publishToMavenLocal --stacktrace
+      - name: Verify AAR jniLibs + JVM jar native library
+        run: |
+          set -e
+          find ~/.m2/repository/io/github/rotalexdev -name "sweeteditor-native*" | sort
+          AAR=$(find ~/.m2/repository/io/github/rotalexdev -name "sweeteditor-native-android-*.aar" | head -1)
+          JAR=$(find ~/.m2/repository/io/github/rotalexdev -name "sweeteditor-native-jvm-*.jar" | head -1)
+          echo "AAR=$AAR"; echo "JAR=$JAR"
+          test -n "$AAR" && test -n "$JAR"
+          unzip -l "$AAR"
+          unzip -l "$AAR" | grep -q "jni/arm64-v8a/libsweeteditor_jni.so"
+          unzip -l "$AAR" | grep -q "jni/x86_64/libsweeteditor_jni.so"
+          unzip -l "$JAR"
+          unzip -l "$JAR" | grep -q "jni/linux-x86_64/libsweeteditor_jni.so"
+      # JS/Wasm jars must carry the compiled core module as resources;
+      # without them preloadSweetEditorCore fails at runtime.
+      - name: Verify JS/Wasm jars carry compiled core module
+        run: |
+          set -e
+          for pat in "sweeteditor-native-js-*.jar" "sweeteditor-native-wasm-js-*.jar"; do
+            JAR=$(find ~/.m2/repository/io/github/rotalexdev -name "$pat" | head -1)
+            echo "$pat -> $JAR"
+            test -n "$JAR"
+            unzip -l "$JAR" | grep -q "sweeteditor_c_abi.js"
+            unzip -l "$JAR" | grep -q "sweeteditor_c_abi.wasm"
+          done
       - name: Compile Android (all modules)
         run: ./gradlew :sweeteditor-core:compileAndroidMain :sweeteditor-compose:compileAndroidMain :sweeteditor-native:compileAndroidMain :sample:compileAndroidMain --stacktrace
   ios:
@@ -39,6 +74,36 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
       - uses: gradle/actions/setup-gradle@v4
+      # cinterop (sweeteditor-native) links libsweeteditor.a per target, so
+      # the core static library must exist before any iOS compile/test.
+      # All produced .a files (core + bundled deps such as simdutf, whose
+      # simulator-arm64 prebuilt the core ships) are merged into the single
+      # archive the def file names.
+      - name: Build core static library (iOS device + simulator)
+        run: |
+          set -e
+          for spec in "iosArm64 iphoneos" "iosSimulatorArm64 iphonesimulator"; do
+            set -- $spec; TARGET=$1; SYSROOT=$2
+            cmake -S external/SweetEditor -B build/native-ios-build/$TARGET \
+              -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 \
+              -DCMAKE_OSX_SYSROOT=$SYSROOT -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DSWEETEDITOR_BUILD_TESTS=OFF -DSWEETEDITOR_BUILD_ANDROID_JNI=OFF \
+              -DSWEETEDITOR_BUILD_WASM_C_ABI=OFF -DSWEETEDITOR_BUILD_WASM_EMBIND=OFF \
+              -DSWEETEDITOR_BUILD_SHARED=OFF
+            cmake --build build/native-ios-build/$TARGET -j
+            mkdir -p build/native-ios/$TARGET
+            ARCHIVES=$(find build/native-ios-build/$TARGET -name "*.a" ! -path "*/CMakeFiles/*" | sort)
+            echo "$TARGET archives:"; echo "$ARCHIVES"
+            test -n "$ARCHIVES"
+            libtool -static -o build/native-ios/$TARGET/libsweeteditor.a $ARCHIVES
+            ls -lh build/native-ios/$TARGET/libsweeteditor.a
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sweeteditor-ios-static
+          path: build/native-ios/**/libsweeteditor.a
+          if-no-files-found: error
       - name: Compile iOS device + simulator (all modules)
         run: >
           ./gradlew
@@ -49,7 +114,7 @@ jobs:
       - name: iOS simulator tests (all modules)
         run: ./gradlew :sweeteditor-core:iosSimulatorArm64Test :sweeteditor-compose:iosSimulatorArm64Test :sweeteditor-native:iosSimulatorArm64Test --stacktrace
   native:
-    name: Native core JNI (JVM linux + Android arm64)
+    name: Native core JNI packaging (AAR + JVM jar, ubuntu)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -57,50 +122,36 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build JNI library (desktop JVM)
+      # The sweeteditor-jni plugin CMake-builds the JNI library: Android
+      # arm64-v8a + x86_64 into the AAR jniLibs, host linux-x86_64 into
+      # the JVM jar under jni/linux-x86_64/.
+      - name: Build AAR + JVM jar with native libraries
+        run: ./gradlew :sweeteditor-native:assembleAndroidMain :sweeteditor-native:jvmJar --stacktrace
+      - name: Verify AAR jniLibs + JVM jar native library
         run: |
-          cmake -S sweeteditor-native/src/main/cpp -B build/native-jvm -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/native-jvm -j
-          find build/native-jvm -name "libsweeteditor_jni.so" -print
-      - name: JVM native round-trip test
+          set -e
+          AAR=$(find sweeteditor-native/build/outputs -name "*.aar" | head -1)
+          JAR=$(find sweeteditor-native/build/libs -name "*jvm*.jar" | head -1)
+          echo "AAR=$AAR"; echo "JAR=$JAR"
+          test -n "$AAR" && test -n "$JAR"
+          unzip -l "$AAR"
+          unzip -l "$AAR" | grep -q "jni/arm64-v8a/libsweeteditor_jni.so"
+          unzip -l "$AAR" | grep -q "jni/x86_64/libsweeteditor_jni.so"
+          unzip -l "$JAR"
+          unzip -l "$JAR" | grep -q "jni/linux-x86_64/libsweeteditor_jni.so"
+          file sweeteditor-native/build/generated/sweeteditor-jni/android/jniLibs/*/libsweeteditor_jni.so
+      - name: JVM native round-trip test (packaged library)
         env: { SWEETEDITOR_NATIVE: '1' }
         run: |
-          export SWEETEDITOR_LIBDIR=$PWD/$(dirname $(find build/native-jvm -name "libsweeteditor_jni.so" | head -1))
+          export SWEETEDITOR_LIBDIR=$PWD/sweeteditor-native/build/generated/sweeteditor-jni/jvm/resources/jni/linux-x86_64
           echo "SWEETEDITOR_LIBDIR=$SWEETEDITOR_LIBDIR"
+          ls -lh "$SWEETEDITOR_LIBDIR"
           ./gradlew :sweeteditor-native:jvmTest --tests "*NativeRoundTripTest*" --stacktrace
-      - name: Build JNI library (Android arm64-v8a)
-        run: |
-          NDK=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
-          echo "NDK=$NDK"; test -n "$NDK"
-          cmake -S sweeteditor-native/src/main/cpp -B build/native-android \
-            -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake \
-            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/native-android -j
-          find build/native-android -name "libsweeteditor_jni.so" -exec file {} \;
       - uses: actions/upload-artifact@v4
         with:
           name: sweeteditor-native-libs
           path: |
-            build/native-jvm/**/libsweeteditor_jni.so
-            build/native-android/**/libsweeteditor_jni.so
-          if-no-files-found: error
-  native-ios:
-    name: Native core static (iOS device arm64)
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-        with: { submodules: recursive }
-      - name: Build core static library for iOS device
-        run: |
-          cmake -S external/SweetEditor -B build/native-ios \
-            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_BUILD_TYPE=Release \
-            -DSWEETEDITOR_BUILD_TESTS=OFF -DSWEETEDITOR_BUILD_ANDROID_JNI=OFF \
-            -DSWEETEDITOR_BUILD_WASM_C_ABI=OFF -DSWEETEDITOR_BUILD_WASM_EMBIND=OFF -DSWEETEDITOR_BUILD_SHARED=OFF
-          cmake --build build/native-ios -j
-          find build/native-ios -name "*.a" -print
-      - uses: actions/upload-artifact@v4
-        with:
-          name: sweeteditor-ios-static
-          path: build/native-ios/**/*.a
+            sweeteditor-native/build/outputs/**/*.aar
+            sweeteditor-native/build/libs/*jvm*.jar
+            sweeteditor-native/build/generated/sweeteditor-jni/**/libsweeteditor_jni.so
           if-no-files-found: error
