@@ -54,7 +54,7 @@ public data class EditorOptions(
     /** Extra line height in px, added after [lineSpacingMultiplier]. */
     public val lineSpacingAddPx: Float = 0f,
     /** Line height multiplier over the font height; live float setter. */
-    public val lineSpacingMultiplier: Float = 1f,
+    public val lineSpacingMultiplier: Float = 1.2f,
     /** Padding in px between the gutter split line and the text start. */
     public val contentStartPaddingPx: Float = 0f,
     /** Create-time fling friction (core default 3.5). */

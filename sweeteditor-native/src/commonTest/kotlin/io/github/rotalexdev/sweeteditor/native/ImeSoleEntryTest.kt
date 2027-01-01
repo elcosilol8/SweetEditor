@@ -50,13 +50,25 @@ class ImeSoleEntryTest {
                     text = text,
                 )
             // Composition: begin + update carries provisional text.
+            apply(cmd(1, 2, 2))
             apply(
-                cmd(1, 2, 2),
-                cmd(2, 2, 2, "x", caret = 3),
+                CoreImeCommand(
+                    kind = 2,
+                    targetRange = CoreImeOffsetRange(3, 0, 0),
+                    selectionAfter = CoreImeSelection(3, 1, 1, 0),
+                    text = "x",
+                ),
             )
-            println("IME after begin+update text=${s.text}"); assertEquals("abx", s.text, "provisional composition text lives in the document")
+            assertEquals("abx", s.text, "provisional composition text lives in the document")
             // Update replaces the provisional text once.
-            apply(cmd(2, 2, 3, "yz", caret = 4))
+            apply(
+                CoreImeCommand(
+                    kind = 2,
+                    targetRange = CoreImeOffsetRange(3, 0, 1),
+                    selectionAfter = CoreImeSelection(3, 2, 2, 0),
+                    text = "yz",
+                ),
+            )
             assertTrue(s.text == "abyz", "after update actual=${s.text}")
             // Commit final text + finish: no duplication.
             apply(

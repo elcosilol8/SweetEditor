@@ -16,7 +16,7 @@ class OptionsTest {
         // Live float setters.
         assertEquals(1f, options.scale)
         assertEquals(0f, options.lineSpacingAddPx)
-        assertEquals(1f, options.lineSpacingMultiplier)
+        assertEquals(1.2f, options.lineSpacingMultiplier)
         assertEquals(0f, options.contentStartPaddingPx)
         // Create-time payload fields: documented core defaults.
         assertEquals(3.5f, options.flingFriction)
