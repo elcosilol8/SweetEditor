@@ -2,7 +2,7 @@ plugins { alias(libs.plugins.dokka); alias(libs.plugins.kotlin.multiplatform); a
 kotlin {
     explicitApi()
     jvm()
-    android { namespace = "io.github.rotalexdev.sweeteditor.compose"; compileSdk = 36; minSdk = 24 }
+    android { namespace = "io.github.rotalexdev.sweeteditor.compose"; compileSdk = 37; minSdk = 24 }
     iosArm64()
     iosSimulatorArm64()
     js(IR) { browser(); nodejs() }
