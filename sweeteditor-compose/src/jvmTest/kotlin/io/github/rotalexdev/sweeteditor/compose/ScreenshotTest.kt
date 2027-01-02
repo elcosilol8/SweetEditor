@@ -41,7 +41,7 @@ class ScreenshotTest {
                 package demo
 
                 // capture test: syntax, diagnostics and inlay hints
-                fun greet(name: String): String {
+                fun greet(name: String) {
                     val message = "Hello, " + name
                     println(message)
                     return message
