@@ -15,6 +15,14 @@ set(SWEETEDITOR_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 # shared library, so building the shared core would ship it.
 set(SWEETEDITOR_BUILD_SHARED OFF CACHE BOOL "" FORCE)
 set(SWEETEDITOR_BUILD_STATIC ON CACHE BOOL "" FORCE)
+# Size: optimize for size and let the linker drop unreferenced
+# sections of the statically linked core. JNI entry points keep
+# default visibility through JNIEXPORT, everything else hides.
+if(NOT WIN32)
+  add_compile_options(-Os -ffunction-sections -fdata-sections
+                      -fvisibility=hidden -fvisibility-inlines-hidden)
+  add_link_options(-Wl,--gc-sections)
+endif()
 set(SWEETEDITOR_BUILD_ANDROID_JNI OFF CACHE BOOL "" FORCE)
 set(SWEETEDITOR_BUILD_WASM_C_ABI OFF CACHE BOOL "" FORCE)
 set(SWEETEDITOR_BUILD_WASM_EMBIND OFF CACHE BOOL "" FORCE)
