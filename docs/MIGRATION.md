@@ -22,8 +22,9 @@ as its users know it, without reproducing its exact signatures.
 | Document | document text | `EditorDocument(text, languageId)` inside the state |
 | Editable / read-only | view flag | `editable` parameter and/or `state.readOnly` |
 | Theme | wrapper color scheme | `SweetEditorTheme`, or derived from Material 3 when `theme = null` |
-| Syntax highlighting | host spans / provider | `SyntaxProvider` (`BasicSyntaxProvider` default, `null` disables) |
-| Folding | core folding | `FoldProvider` (`BraceFoldProvider` default, `null` disables) |
+| Syntax highlighting | host spans / provider | `SyntaxProvider`; `:sweeteditor-syntax` real lexers (26 languages) or `:sweeteditor-textmate` host-supplied TextMate JSON grammar (docs/TEXTMATE.md) |
+| Folding | core folding | `FoldProvider` (`BraceFoldProvider` default; `SyntaxFoldProvider` derives from the lexers) |
+| Outline / sticky scroll | — | `OutlineProvider` (`SyntaxOutlineProvider`), `SweetEditorOutline` panel, sticky header in the view |
 | Decorations | decoration inputs | one immutable `EditorDecorations` value on the state |
 | Diagnostics | decoration entries | `Diagnostic(line, start, end, severity, message, source)` |
 | Inlay hints / ghost text | decoration entries | `InlayHint` / `GhostText` in `EditorDecorations` |
