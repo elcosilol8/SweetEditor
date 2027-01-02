@@ -45,6 +45,15 @@ set(SWEETEDITOR_BUILD_WASM_EMBIND OFF CACHE BOOL "" FORCE)
 if(WIN32)
   set(SWEETEDITOR_BUILD_STATIC OFF CACHE BOOL "" FORCE)
   set(SWEETEDITOR_BUILD_TESTS ON CACHE BOOL "" FORCE)
+  # simdutf is a non-GLOBAL IMPORTED target (sweeteditor_3p_simdutf) plus
+  # an ALIAS (SweetEditor3p::Simdutf) created inside the core subdirectory;
+  # neither is visible in this parent scope, so linking either name here
+  # fails (generate error for the alias, plain -l flag for the real name).
+  # Include the core's own simdutf definition in this scope first: the
+  # imported target and alias become visible here and below, and the
+  # core's include then returns early on its TARGET guard. This also
+  # keeps the MSVC/MinGW prebuilt selection in the core, not duplicated.
+  include(${CMAKE_CURRENT_SOURCE_DIR}/../../../../external/SweetEditor/3dparty/simdutf/sweeteditor_3p.cmake)
 endif()
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../../../external/SweetEditor
                  ${CMAKE_CURRENT_BINARY_DIR}/sweeteditor-core)
