@@ -9,6 +9,9 @@ jobs:
         with: { submodules: recursive }
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: '21' }
+      # Node >= 22 for tools/web-sample-smoke.mjs (global fetch/WebSocket).
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
       - uses: gradle/actions/setup-gradle@v4
       - name: Install Android NDK (plugin default 30.0.14904198)
         run: |
@@ -32,11 +35,45 @@ jobs:
           name: sweeteditor-capture
           path: sweeteditor-compose/build/captures/*.png
           if-no-files-found: error
-      # Sample entry points on every target: webMain ComposeViewport
-      # must compile for JS and Wasm (browser distributions are built
-      # by hand; CI compile-verifies the executable entry points).
-      - name: Sample web entry points (JS + Wasm compile)
-        run: ./gradlew :sample:compileKotlinJs :sample:compileKotlinWasmJs --stacktrace
+      # Served web sample, not just compiled: build both browser
+      # distributions, serve each over HTTP, and load it in headless
+      # Chrome (tools/web-sample-smoke.mjs). The smoke fails on console
+      # errors, HTTP >= 400, a missing Compose canvas, a blank or
+      # placeholder frame, and on typing not editing through the
+      # compiled core session. This is the browser runtime proof for
+      # JS/Wasm; Node tests alone cannot catch a distribution that
+      # does not serve sweeteditor_c_abi.js/.wasm next to the bundle.
+      - name: Sample web served (JS + Wasm distributions in headless Chrome)
+        run: |
+          set -e
+          ./gradlew :sample:jsBrowserDistribution :sample:wasmJsBrowserDistribution --stacktrace
+          mkdir -p build/web-smoke
+          for spec in "js 18081" "wasmJs 18082"; do
+            set -- $spec; TARGET=$1; PORT=$2
+            DIST=sample/build/dist/$TARGET/productionExecutable
+            echo "== $TARGET dist =="; ls -lh "$DIST"
+            test -f "$DIST/index.html"
+            test -f "$DIST/sample.js"
+            test -f "$DIST/sweeteditor_c_abi.js"
+            test -f "$DIST/sweeteditor_c_abi.wasm"
+            python3 -m http.server "$PORT" --directory "$DIST" > "build/web-smoke/$TARGET-server.log" 2>&1 &
+            SERVER_PID=$!
+            trap "kill $SERVER_PID" EXIT
+            for i in $(seq 1 50); do
+              curl -sf "http://127.0.0.1:$PORT/" > /dev/null && break
+              sleep 0.2
+            done
+            node tools/web-sample-smoke.mjs "http://127.0.0.1:$PORT/" \
+              "build/web-smoke/$TARGET.png" "$TARGET"
+            kill $SERVER_PID
+            trap - EXIT
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sweeteditor-web-smoke
+          path: build/web-smoke/*.png
+          if-no-files-found: warn
       # The desktop sample is runnable (`./gradlew :sample:run`, Compose
       # Desktop application DSL in sample/build.gradle.kts). CI cannot
       # open the window headless, so prove the entry point instead:
@@ -63,9 +100,9 @@ jobs:
       - name: JS tests on Node (all modules)
         run: ./gradlew :sweeteditor-core:jsNodeTest :sweeteditor-compose:jsNodeTest :sweeteditor-native:jsNodeTest --stacktrace
       # Compose/Wasm loads Skiko, which cannot fetch its wasm in Node;
-      # compose is compile-verified (main+test) here and needs a browser
-      # (Karma) harness for runtime tests. Core/native run on Node.
-      # Browser/Karma runtime tests for the web core are not run yet.
+      # compose is compile-verified (main+test) here. Browser runtime
+      # proof is the served-sample smoke above (headless Chrome), not
+      # Karma. Core/native run on Node.
       - name: Wasm tests on Node (core+native) + compose compile
         run: ./gradlew :sweeteditor-core:wasmJsNodeTest :sweeteditor-native:wasmJsNodeTest :sweeteditor-compose:compileTestKotlinWasmJs --stacktrace
       - name: Dokka API docs

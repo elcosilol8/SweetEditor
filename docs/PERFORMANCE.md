@@ -22,16 +22,33 @@ Measured phases, each printed to stdout as
 |---|---|---|
 | `open+firstRender` | Create session over the full text, set 800×600 viewport, build first render model | 15 s |
 | `renderModel x60` | 60 steady-state frames at one position | 15 s |
-| `scrollJumps x100 (+render each)` | 100 scroll jumps spread over the whole document, one frame each, plus a raw pixel scroll back to origin | 15 s |
+| `scrollJumps x10 (+render each)` | 10 page-sized scroll jumps (100 lines apart), one frame each, plus a raw pixel scroll back to origin | 15 s |
+| `farGotoEstimated x10 (+render each)` | 10 estimated far gotos alternating across the document (host workaround, below), caret + target-in-frame asserted each | 15 s |
+| `nearGotoExact x20 (+render each)` | 20 exact `gotoPosition` hops of 25 lines around line 1,000, caret + target-in-frame asserted each | 15 s |
+| `nearGotoFast x20 (+render each)` | Same hops through `gotoPositionFast`; asserts the exact path is taken (`false` returned), so near jumps are never misrouted to the estimate | 15 s |
 | `search needle + findNext x50` | Case-sensitive search (asserts exactly 1,000 matches), 50 × find-next, clear | 15 s |
+| `decorations spans x100000 + diagnostics x1000 apply+render+clear` | One semantic span per line over the whole file in a single batch plus a diagnostic every 100th line, 10 frames, wholesale clear; a phase-unique style colour proves spans reach the frame and leave it on clear | 30 s |
 | `edit insert+backspace x200 + undo/redo` | 200 scattered insert+backspace pairs (net zero) plus one undo/redo cycle | 15 s |
+| `longLinesWrap open+render x20 + pixelScroll` | Separate session: 5,000 lines of ~1,200 chars, `WORD_BREAK` soft wrap at 800×600, 20 frames plus a raw pixel scroll; `wrapIndex > 0` proves wrap folded a logical line | 30 s |
 
 Correctness is asserted inside the timed phases, not just speed: line
 count stays 100,000, the middle line round-trips through the core, every
 render model is non-empty and **viewport-sized** (≤ 500 lines for a
-600px viewport — never document-sized), and the search match count and
-current index are exact/in-range. All phases run even if one exceeds its
-budget; failures are reported together at the end.
+600px viewport — never document-sized), the search match count and
+current index are exact/in-range, near gotos land the caret exactly with
+the target in frame on both the exact and fast entry points, whole-file
+spans visibly reach (and, after clearing, leave) the frame, and the
+wrap document's frames contain folded rows (`wrapIndex > 0`) before and
+after a pixel scroll. All phases run even if one exceeds its budget;
+failures are reported together at the end.
+
+The near-goto pair is measured as two phases so their `PERF` lines are
+comparable in CI logs; there is deliberately no assertion that one
+beats the other — at 25-line hops both run the exact core path, and a
+relative-speed assertion would flake. The decorations and long-line
+budgets are 30 s, double the rest: those shapes have no measured
+baseline yet, so the tripwire starts wider and tightens from printed
+`PERF` lines, not by guess.
 
 ## Why the budgets are generous
 
@@ -59,19 +76,19 @@ export SWEETEDITOR_LIBDIR=$PWD/sweeteditor-native/build/generated/sweeteditor-jn
 ./gradlew :sweeteditor-native:jvmTest --tests "*LargeFilePerfTest*" --stacktrace
 ```
 
-Note: the current `native` CI job filters `jvmTest` to
-`*NativeEditorSessionTest*`, so this test does **not** run in CI yet.
-Adding it there is a one-line filter change (`--tests "*LargeFilePerfTest*"`
-alongside the existing one) for whoever owns the workflow; it was left
-untouched here on purpose.
+The `native` CI job already runs it: its `jvmTest` filter includes
+`--tests "*LargeFilePerfTest*"` alongside `*NativeEditorSessionTest*`.
 
 ## Limits
 
 - JVM target only. Android/iOS/JS/Wasm run the same core through other
   bindings; their large-file behaviour is not measured by this test.
-- One document shape (short uniform code-like lines). Long lines, soft
-  wrap, folding, decorations/spans over the whole file and IME are not
-  covered.
+- Two document shapes (short uniform code-like lines; ~1,200-char
+  lines under `WORD_BREAK` wrap). `CHAR_BREAK` wrap, folding and IME
+  are not covered.
+- Decorations cover semantic spans + diagnostics over the whole file;
+  inlay hints, ghost text, CodeLens, gutter icons, links and diff at
+  whole-file scale are not measured.
 - Wall-clock single run per phase: no percentiles, no allocation or
   memory measurement, no comparison baseline stored anywhere.
 - The measurer is synthetic; a real Compose text measurer adds its own

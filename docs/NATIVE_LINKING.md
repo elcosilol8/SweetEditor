@@ -43,12 +43,27 @@ Layout in `sweeteditor-native`:
   it into `libsweeteditor_jni.so`, so the shipped library is
   self-contained apart from system libraries.
 
-Loader limit: the JVM loader still calls
-`System.loadLibrary("sweeteditor_jni")`, which does not look inside the
-jar's `jni/<classifier>/` resources. Extracting the packaged library to
-a temp/cache directory and `System.load`-ing it is a Kotlin-side TODO
-(another lane); until then the jar carries the library but desktop
-consumers must put it on `java.library.path` themselves. On Android,
+JVM loader (`sweeteditor-native` jvmMain `NativeLoad.kt`): the jar is
+self-contained, desktop consumers do not set `java.library.path`. The
+loader maps `os.name`/`os.arch` to a classifier (`linux-x86_64`,
+`linux-aarch64`, `macos-x86_64`, `macos-aarch64`, `windows-x86_64`;
+anything else has no bundled library), reads
+`jni/<classifier>/libsweeteditor_jni.<ext>` from the jar (Windows also
+tries `sweeteditor_jni.dll`, CMake's no-`lib`-prefix name), and extracts
+it to a per-user cache keyed by the SHA-256 of the library bytes:
+`<cache>/sweeteditor-jni/<classifier>/<sha256>/`, where `<cache>` is
+`$XDG_CACHE_HOME` or `~/.cache` (Linux), `~/Library/Caches` (macOS) or
+`%LOCALAPPDATA%` (Windows), overridable with the
+`sweeteditor.native.cacheDir` system property. Extraction is verified
+(executable magic + hash, re-hashed on cache reuse, symlinked entries
+refused, owner-only permissions where POSIX applies) and atomic (temp
+file + move), so concurrent processes never load a partial library and
+a corrupted/tampered cache entry is refused in favour of a fresh temp
+extraction of the jar bytes. Fallbacks: temp-dir extraction when the
+cache is unwritable, then `System.loadLibrary("sweeteditor_jni")`
+(`java.library.path`, for CI/dev CMake builds and unsupported
+classifiers). If all fail, the load result names every cause and
+session creation throws — no Kotlin fallback. On Android,
 `System.loadLibrary` resolves the AAR `jniLibs` copy normally.
 
 ## Packaging (iOS): cinterop
@@ -95,8 +110,11 @@ a transparent Compose text field behind the Canvas.
 
 ## Remaining for full parity
 
-1. JVM loader: extract `jni/<classifier>/` from the jar and load it
-   (Kotlin lane); desktop classifiers beyond linux-x86_64 in CI.
+1. Desktop classifiers beyond linux-x86_64 in CI (the JVM loader
+   already extracts `jni/<classifier>/` from the jar; CI only builds
+   and packages linux-x86_64 today).
 2. iOS simulator round-trip test against the cinterop core.
-3. Browser (Karma) runtime tests for JS/Wasm against the Emscripten
-   module.
+3. Browser unit tests (Karma) for JS/Wasm against the Emscripten
+   module. The served sample is already browser-tested in CI
+   (`tools/web-sample-smoke.mjs`, headless Chrome over HTTP for both
+   distributions); Karma would add per-module browser test runs.

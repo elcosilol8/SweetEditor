@@ -1,5 +1,29 @@
 # Changelog
 ## Unreleased
+- Large-file perf, more phases: `LargeFilePerfTest` now also gates
+  near goto exact vs fast at short distance (20 hops of 25 lines each;
+  fast must stay on the exact path), whole-file decorations (100k
+  semantic spans in one batch + 1k diagnostics, apply/render/clear)
+  and long lines under soft wrap (5,000 × ~1,200 chars, `WORD_BREAK`,
+  frames + pixel scroll). Generous anti-flaky budgets (15 s near goto,
+  30 s for the two shapes without a measured baseline yet),
+  correctness asserted inside every phase; see docs/PERFORMANCE.md.
+- JVM loader: the desktop jar is self-contained. The bundled
+  `jni/<classifier>/libsweeteditor_jni.<ext>` is extracted to a
+  per-user cache keyed by its SHA-256 (verified on reuse, atomic,
+  owner-only, symlinks refused) and `System.load`-ed, so consumers no
+  longer need `java.library.path`; that remains the fallback for
+  CI/dev builds and unsupported os/arch, and total failure throws with
+  every cause named (no Kotlin fallback). Cache root overridable via
+  `sweeteditor.native.cacheDir`; see docs/NATIVE_LINKING.md.
+- Served web sample proof: CI builds the JS and Wasm browser
+  distributions (both now explicitly carry `sweeteditor_c_abi.js` +
+  `.wasm` at the distribution root), serves each over HTTP, and loads
+  it in headless Chrome via `tools/web-sample-smoke.mjs` — console or
+  HTTP errors, a blank/placeholder frame, or typing that does not edit
+  through the compiled core session fail the job; screenshots upload
+  as the `sweeteditor-web-smoke` artifact. Previously the web entry
+  points were only compile-verified.
 - Capture test + sample on every target + migration guide: the
   screenshot test now renders the real `SweetEditorView` offscreen
   (`ImageComposeScene`, structural pixel assertions, PNG uploaded as

@@ -36,3 +36,19 @@ compose.desktop {
         mainClass = "io.github.rotalexdev.sweeteditor.sample.MainKt"
     }
 }
+
+// Served web sample: the browser distribution must carry the compiled
+// core module next to the bundle. The view dynamic-imports
+// ./sweeteditor_c_abi.js (which locates its .wasm relative to its own
+// URL), so both files have to be served from the distribution root.
+// Dependency resources are not guaranteed to land there, so copy them
+// explicitly; INCLUDE makes the copy a no-op overwrite when the
+// distribution already carries them.
+tasks.withType<Copy>()
+    .matching { it.name == "jsBrowserDistribution" || it.name == "wasmJsBrowserDistribution" }
+    .configureEach {
+        duplicatesStrategy = DuplicatesStrategy.INCLUDE
+        from(rootProject.file("external/SweetEditor/prebuilt/wasm")) {
+            include("sweeteditor_c_abi.js", "sweeteditor_c_abi.wasm")
+        }
+    }

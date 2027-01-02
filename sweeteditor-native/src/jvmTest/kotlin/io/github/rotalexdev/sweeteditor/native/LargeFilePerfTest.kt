@@ -1,7 +1,15 @@
 package io.github.rotalexdev.sweeteditor.native
 
+import io.github.rotalexdev.sweeteditor.core.Diagnostic
+import io.github.rotalexdev.sweeteditor.core.DiagnosticSeverity
+import io.github.rotalexdev.sweeteditor.core.EditorDecorations
+import io.github.rotalexdev.sweeteditor.core.EditorOptions
+import io.github.rotalexdev.sweeteditor.core.LayerSpan
+import io.github.rotalexdev.sweeteditor.core.SpanLayer
+import io.github.rotalexdev.sweeteditor.core.WrapMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -57,6 +65,24 @@ class LargeFilePerfTest {
             out.append(i.toString().padStart(6, '0'))
             out.append(" = compute(").append(i).append(") // line ").append(i)
             if (i % 100 == 0) out.append(' ').append(NEEDLE)
+        }
+        return out.toString()
+    }
+
+    /**
+     * Deterministic long-line document: [lines] lines of roughly
+     * 1,200 characters of short words, so WORD_BREAK soft wrap at an
+     * 800px viewport (8px per character, ~100 characters per row)
+     * folds every logical line into about a dozen visual rows.
+     */
+    private fun longLineDocument(lines: Int): String {
+        val out = StringBuilder(lines * 1_300)
+        for (i in 0 until lines) {
+            if (i > 0) out.append('\n')
+            out.append("line").append(i.toString().padStart(5, '0')).append(' ')
+            repeat(LONG_LINE_WORD_REPEATS) {
+                out.append("alpha beta gamma delta epsilon zeta eta theta ")
+            }
         }
         return out.toString()
     }
@@ -163,6 +189,46 @@ class LargeFilePerfTest {
                 assertNotNull(s.renderModel())
             }
 
+            // Near goto, exact vs fast at short distance: both must
+            // stay on the exact core path (fast routing must not
+            // misroute near jumps to the estimate), land the caret
+            // exactly and keep the target in frame. Measured as two
+            // phases so the PERF lines are comparable in CI logs; no
+            // assertion that one beats the other, which would flake.
+            // Positioning jump first, outside the timed phases.
+            s.gotoPositionFast(NEAR_GOTO_BASE, 0)
+            assertEquals(NEAR_GOTO_BASE, s.cursorLine)
+            assertNotNull(s.renderModel())
+            phase("nearGotoExact x$NEAR_GOTOS (+render each)", NEAR_GOTO_BUDGET_MS) {
+                repeat(NEAR_GOTOS) { step ->
+                    val line = NEAR_GOTO_BASE + if (step % 2 == 0) NEAR_GOTO_STEP else 0
+                    s.gotoPosition(line, 0)
+                    assertEquals(line, s.cursorLine)
+                    val model = assertNotNull(s.renderModel())
+                    assertTrue(
+                        model.lines.any { it.logicalLine == line },
+                        "exact near goto frame must contain line $line",
+                    )
+                    sink += model.lines.size
+                }
+            }
+            phase("nearGotoFast x$NEAR_GOTOS (+render each)", NEAR_GOTO_BUDGET_MS) {
+                repeat(NEAR_GOTOS) { step ->
+                    val line = NEAR_GOTO_BASE + if (step % 2 == 0) NEAR_GOTO_STEP else 0
+                    assertFalse(
+                        s.gotoPositionFast(line, 0),
+                        "near jump to $line must stay on the exact path",
+                    )
+                    assertEquals(line, s.cursorLine)
+                    val model = assertNotNull(s.renderModel())
+                    assertTrue(
+                        model.lines.any { it.logicalLine == line },
+                        "fast near goto frame must contain line $line",
+                    )
+                    sink += model.lines.size
+                }
+            }
+
             // Búsqueda: exact known match count, then walk matches.
             phase("search needle + findNext x$FIND_NEXT_STEPS", SEARCH_BUDGET_MS) {
                 s.search(NEEDLE, caseSensitive = true)
@@ -175,6 +241,55 @@ class LargeFilePerfTest {
                     "current match index out of range: ${after.currentIndex}",
                 )
                 s.clearSearch()
+            }
+
+            // Decoraciones sobre todo el archivo: one semantic span
+            // per line (100k spans in a single batch, the way a syntax
+            // highlighter publishes) plus a diagnostic every 100th
+            // line, then frames, then wholesale clear. The style
+            // colour is unique to this phase, so its presence proves
+            // spans reached the frame and its absence after clearing
+            // proves the clear reached it too.
+            phase(
+                "decorations spans x$LINES + diagnostics x${LINES / 100} apply+render+clear",
+                DECORATIONS_BUDGET_MS,
+            ) {
+                s.setScroll(0f, 0f)
+                s.setCursor(0, 0)
+                s.registerTextStyle(PERF_STYLE_ID, PERF_STYLE_COLOR, 0, 0)
+                val spans = List(LINES) { line ->
+                    LayerSpan(SpanLayer.SEMANTIC, line, 0, 3, PERF_STYLE_ID)
+                }
+                val diagnostics = List(LINES / 100) { index ->
+                    Diagnostic(
+                        index * 100, 4, 9, DiagnosticSeverity.WARNING, "perf diagnostic",
+                    )
+                }
+                s.applyDecorations(
+                    EditorDecorations(spans = spans, diagnostics = diagnostics),
+                )
+                repeat(DECORATION_FRAMES) {
+                    val model = assertNotNull(s.renderModel())
+                    assertTrue(
+                        model.lines.size <= MAX_VIEWPORT_LINES,
+                        "decorated render model must stay viewport-sized",
+                    )
+                    assertTrue(
+                        model.lines.any { line ->
+                            line.runs.any { it.color == PERF_STYLE_COLOR }
+                        },
+                        "whole-file spans must reach the visible frame",
+                    )
+                    sink += model.lines.size
+                }
+                s.applyDecorations(EditorDecorations.Empty)
+                val cleared = assertNotNull(s.renderModel())
+                assertTrue(
+                    cleared.lines.none { line ->
+                        line.runs.any { it.color == PERF_STYLE_COLOR }
+                    },
+                    "cleared spans must not render",
+                )
             }
 
             // Edición: scattered insert+backspace pairs (net zero) plus
@@ -202,6 +317,58 @@ class LargeFilePerfTest {
             println("PERF sink=$sink")
         }
 
+        // Líneas largas + soft wrap: separate session (own document
+        // shape), WORD_BREAK over ~1,200-char lines. wrapIndex > 0 in
+        // the frame proves wrap actually folded a logical line; the
+        // model must still stay viewport-sized. A raw pixel scroll
+        // (not exact goto) keeps this phase about wrap layout, not
+        // the core's exact-goto scan documented above.
+        phase(
+            "longLinesWrap open+render x$LONG_LINE_FRAMES + pixelScroll",
+            LONG_LINES_BUDGET_MS,
+        ) {
+            val wrapSession = assertNotNull(
+                createNativeEditorSession(
+                    longLineDocument(LONG_LINES),
+                    FixedMeasurer(),
+                    EditorOptions(wrapMode = WrapMode.WORD_BREAK),
+                ),
+                "wrap session must be created when the native library is present",
+            )
+            wrapSession.use { w ->
+                w.setViewport(800, 600)
+                w.applyOptions(EditorOptions(wrapMode = WrapMode.WORD_BREAK))
+                assertEquals(LONG_LINES, w.documentLineCount(), "core must hold every long line")
+                var wrapSink = 0L
+                repeat(LONG_LINE_FRAMES) {
+                    val model = assertNotNull(w.renderModel())
+                    assertTrue(model.lines.isNotEmpty(), "wrapped render model must not be empty")
+                    assertTrue(
+                        model.lines.size <= MAX_VIEWPORT_LINES,
+                        "wrapped render model must stay viewport-sized",
+                    )
+                    assertEquals(0, model.lines.first().logicalLine, "first frame starts at line 0")
+                    assertTrue(
+                        model.lines.any { it.wrapIndex > 0 },
+                        "soft wrap must fold a long line into visual rows",
+                    )
+                    wrapSink += model.lines.size
+                }
+                w.setScroll(0f, LONG_LINE_SCROLL_Y)
+                val scrolled = assertNotNull(w.renderModel())
+                assertTrue(scrolled.lines.isNotEmpty(), "no lines after pixel scroll in wrap doc")
+                assertTrue(
+                    scrolled.lines.maxOf { it.logicalLine } > 0,
+                    "pixel scroll must advance past the first long line",
+                )
+                assertTrue(
+                    scrolled.lines.any { it.wrapIndex > 0 },
+                    "scrolled frame must still be soft-wrapped",
+                )
+                println("PERF longLinesWrap sink=$wrapSink")
+            }
+        }
+
         assertTrue(
             failures.isEmpty(),
             "large-file performance budgets exceeded:\n" + failures.joinToString("\n"),
@@ -216,6 +383,20 @@ class LargeFilePerfTest {
         const val FAR_GOTOS = 10
         const val FIND_NEXT_STEPS = 50
         const val EDIT_PAIRS = 200
+        const val NEAR_GOTOS = 20
+        const val NEAR_GOTO_BASE = 1_000
+        const val NEAR_GOTO_STEP = 25
+        const val DECORATION_FRAMES = 10
+        const val PERF_STYLE_ID = 77
+        const val LONG_LINES = 5_000
+        const val LONG_LINE_WORD_REPEATS = 25
+        const val LONG_LINE_FRAMES = 20
+
+        /** ~14px rows x ~12 wrapped rows per line: lands ~80 lines in. */
+        const val LONG_LINE_SCROLL_Y = 14_000f
+
+        /** Unique to the decorations phase; no theme colour equals it. */
+        val PERF_STYLE_COLOR: Int = 0xFF123456.toInt()
 
         /** 600px viewport / ~14px line height, with wide margin. */
         const val MAX_VIEWPORT_LINES = 500
@@ -229,5 +410,12 @@ class LargeFilePerfTest {
         const val FAR_GOTO_BUDGET_MS = 15_000L
         const val SEARCH_BUDGET_MS = 15_000L
         const val EDIT_BUDGET_MS = 15_000L
+        const val NEAR_GOTO_BUDGET_MS = 15_000L
+        // No measured baseline yet for these two shapes, so double the
+        // usual budget: still tight enough to catch quadratic batch
+        // insert / wrap layout, wide enough not to flake on first CI
+        // numbers. Tighten from the printed PERF lines, not by guess.
+        const val DECORATIONS_BUDGET_MS = 30_000L
+        const val LONG_LINES_BUDGET_MS = 30_000L
     }
 }

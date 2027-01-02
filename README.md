@@ -53,10 +53,15 @@ an error state, never a fallback editor. The Android sample also builds a minifi
 resource shrink, stripped native libraries); the native/compose AARs
 ship consumer keep rules for the name-based JNI entry points and
 measurer callbacks, so minified consumers keep working. Dokka API
-docs are generated in CI and uploaded as an artifact. Browser tests
-(Karma) are not run in CI yet: JS is test-verified on Node for all modules, Wasm on
-Node for core/native, and compose/Wasm is compile-verified (main+test)
-because Skiko cannot load in Node. No Maven publication yet.
+docs are generated in CI and uploaded as an artifact. JS is
+test-verified on Node for all modules and Wasm on Node for
+core/native (compose/Wasm cannot load Skiko in Node); on top of that,
+CI builds both web sample distributions, serves them over HTTP, and
+loads them in headless Chrome (`tools/web-sample-smoke.mjs`): console
+or HTTP errors, a blank/placeholder frame, or typing that does not
+edit through the compiled core all fail the job, and the screenshots
+upload as the `sweeteditor-web-smoke` artifact. No Maven publication
+yet.
 
 ## Sample
 
@@ -65,8 +70,9 @@ desktop `./gradlew :sample:run`, Android APKs from `:sample-android`
 (debug + minified release, per-ABI splits), iOS `MainViewController()`
 for a host app to present, and web (JS/Wasm) via
 `:sample:jsBrowserDistribution` / `:sample:wasmJsBrowserDistribution`
-served over HTTP. CI compile-verifies every entry point, assembles the
-Android APKs, and uploads a real offscreen capture of the editor
+served over HTTP. CI compile-verifies every entry point, serves and
+browser-tests both web distributions, assembles the Android APKs, and
+uploads a real offscreen capture of the editor
 (`sweeteditor-capture` artifact) rendered by the capture test.
 
 Migrating from the lumkit wrapper: docs/MIGRATION.md.
