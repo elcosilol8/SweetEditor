@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
@@ -86,7 +87,9 @@ import io.github.rotalexdev.sweeteditor.core.Diagnostic
 import io.github.rotalexdev.sweeteditor.core.EditorClipboard
 import io.github.rotalexdev.sweeteditor.core.EditorLink
 import io.github.rotalexdev.sweeteditor.core.FoldProvider
+import io.github.rotalexdev.sweeteditor.core.DocumentSymbol
 import io.github.rotalexdev.sweeteditor.core.GutterIcon
+import io.github.rotalexdev.sweeteditor.core.OutlineProvider
 import io.github.rotalexdev.sweeteditor.core.SpanLayer
 import io.github.rotalexdev.sweeteditor.core.StructureProvider
 import io.github.rotalexdev.sweeteditor.core.SweetEditorState
@@ -207,6 +210,14 @@ import kotlinx.coroutines.delay
  * placement. [gutterGlyphs] maps host gutter icon ids to the glyph
  * text painted in the core-resolved icon rectangle (and measured
  * for gutter width); unmapped ids keep the marker-dot paint.
+ * [outlineProvider] supplies the symbol tree behind sticky scroll:
+ * while [stickyScroll] is on, the declarations enclosing the first
+ * visible line pin to the top of the viewport (at most
+ * [stickyScrollMaxRows] rows, deepest kept), and clicking a row
+ * jumps to its declaration and reports it through
+ * [onOutlineSymbolClick]. Null provider (the default) or
+ * [stickyScroll] off renders no header; symbols are re-queried only
+ * when the document snapshot changes, never per scroll frame.
  * Host navigation goes through
  * [io.github.rotalexdev.sweeteditor.core.SweetEditorState.requestGoto]:
  * the view consumes it on the next frame and routes far jumps
@@ -224,6 +235,10 @@ public fun SweetEditorView(
     syntaxProvider: SyntaxProvider? = BasicSyntaxProvider,
     foldProvider: FoldProvider? = BraceFoldProvider,
     structureProvider: StructureProvider? = null,
+    outlineProvider: OutlineProvider? = null,
+    stickyScroll: Boolean = true,
+    stickyScrollMaxRows: Int = 5,
+    onOutlineSymbolClick: ((DocumentSymbol) -> Unit)? = null,
     onLinkClick: ((EditorLink) -> Unit)? = null,
     onCodeLensClick: ((CodeLens) -> Unit)? = null,
     onGutterIconClick: ((GutterIcon) -> Unit)? = null,
@@ -698,6 +713,16 @@ public fun SweetEditorView(
         }
     }
     val currentCoreModel by rememberUpdatedState(coreModel)
+    // Sticky-scroll symbols: recomputed on document change only, the
+    // per-frame part is the pure enclosing-chain lookup against the
+    // core frame's first visible line.
+    val outlineSymbols = remember(outlineProvider, state.document, stickyScroll) {
+        if (stickyScroll) {
+            outlineProvider?.symbols(state.document) ?: emptyList()
+        } else {
+            emptyList()
+        }
+    }
     // Edge autoscroll while drag-selecting: the pointer can sit still
     // at the viewport edge, so scrolling/extending runs on a timer,
     // not on move events. Each step scrolls one line through the
@@ -1696,6 +1721,21 @@ public fun SweetEditorView(
                             },
                         )
                     }
+                }
+                if (outlineSymbols.isNotEmpty()) {
+                    SweetEditorStickyScroll(
+                        symbols = outlineSymbols,
+                        firstVisibleLine = coreModel?.lines?.firstOrNull()?.logicalLine ?: 0,
+                        theme = editorTheme,
+                        maxRows = stickyScrollMaxRows,
+                        fontSizeSp = fontSizeSp - 1f,
+                        modifier = Modifier.align(Alignment.TopStart).fillMaxWidth(),
+                        onPick = { symbol ->
+                            state.requestGoto(symbol.line, symbol.column)
+                            onOutlineSymbolClick?.invoke(symbol)
+                            bump()
+                        },
+                    )
                 }
                 if (searchVisible) {
                     SweetEditorSearchBar(

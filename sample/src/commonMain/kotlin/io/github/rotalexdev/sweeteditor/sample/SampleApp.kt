@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
@@ -26,6 +27,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.rotalexdev.sweeteditor.compose.SweetEditorTheme
+import io.github.rotalexdev.sweeteditor.compose.SweetEditorOutline
 import io.github.rotalexdev.sweeteditor.compose.SweetEditorView
 import io.github.rotalexdev.sweeteditor.core.CodeLens
 import io.github.rotalexdev.sweeteditor.core.CompletionContext
@@ -43,6 +45,7 @@ import io.github.rotalexdev.sweeteditor.core.InlayHint
 import io.github.rotalexdev.sweeteditor.core.SweetEditorState
 import io.github.rotalexdev.sweeteditor.syntax.SyntaxLanguage
 import io.github.rotalexdev.sweeteditor.syntax.foldProvider
+import io.github.rotalexdev.sweeteditor.syntax.outlineProvider
 import io.github.rotalexdev.sweeteditor.syntax.structureProvider
 import io.github.rotalexdev.sweeteditor.syntax.syntaxHighlighter
 
@@ -324,6 +327,10 @@ public fun SampleApp(modifier: Modifier = Modifier) {
     // Indent/bracket guides and caret bracket matching from the same
     // lexers, so brackets in strings/comments never pair up.
     val structureProvider = remember { highlighter.structureProvider() }
+    // Outline symbols from the same lexers: sticky scroll in the
+    // view plus the toggleable outline panel beside it.
+    val outlineProvider = remember { highlighter.outlineProvider() }
+    var outlineVisible by remember { mutableStateOf(false) }
     val state = remember(language) {
         SweetEditorState(
             EditorDocument(sampleDocuments.getValue(language), language.id),
@@ -387,6 +394,15 @@ public fun SampleApp(modifier: Modifier = Modifier) {
                     .clickable { editable = !editable }
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             )
+            BasicText(
+                text = "Outline",
+                style = chipStyle,
+                modifier = Modifier.background(
+                    if (outlineVisible) theme.keyword else theme.selection,
+                )
+                    .clickable { outlineVisible = !outlineVisible }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
         }
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
@@ -431,12 +447,14 @@ public fun SampleApp(modifier: Modifier = Modifier) {
                 )
             }
         }
+        Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
         SweetEditorView(
             state = state,
             syntaxProvider = syntaxProvider,
             foldProvider = foldProvider,
             structureProvider = structureProvider,
-            modifier = Modifier.fillMaxWidth().weight(1f),
+            outlineProvider = outlineProvider,
+            modifier = Modifier.weight(1f).fillMaxSize(),
             theme = theme,
             editable = editable,
             completionProvider = SampleCompletionProvider,
@@ -444,7 +462,25 @@ public fun SampleApp(modifier: Modifier = Modifier) {
             onCodeLensClick = { lens -> status = "CodeLens: ${lens.commandId}" },
             onGutterIconClick = { icon -> status = "Gutter icon ${icon.iconId} on line ${icon.line + 1}" },
             gutterGlyphs = mapOf(1 to "●"),
+            onOutlineSymbolClick = { symbol ->
+                status = "Symbol: ${symbol.name} (line ${symbol.line + 1})"
+            },
         )
+        if (outlineVisible) {
+            SweetEditorOutline(
+                symbols = remember(language, state.document) {
+                    outlineProvider.symbols(state.document)
+                },
+                theme = theme,
+                currentLine = state.cursor.line,
+                modifier = Modifier.width(240.dp).fillMaxSize(),
+                onPick = { symbol ->
+                    state.requestGoto(symbol.line, symbol.column)
+                    status = "Symbol: ${symbol.name} (line ${symbol.line + 1})"
+                },
+            )
+        }
+        }
         if (status.isNotEmpty()) {
             BasicText(
                 text = status,

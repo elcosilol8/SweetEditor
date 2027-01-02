@@ -132,6 +132,30 @@ guides and the matched pair, gated by the `indentGuides` /
 still compute from leading whitespace but bracket matching returns
 null instead of guessing.
 
+## Outline and sticky scroll
+
+`SyntaxOutlineProvider` (or `highlighter.outlineProvider()`)
+derives the document symbol tree from the same lexers: declaration
+patterns run on lines with string/comment/preprocessor spans
+masked out, so a `class` inside a comment, string or heredoc body
+never becomes a symbol, and symbol body ranges reuse the fold
+ranges, so outline, folding and sticky scroll agree on where a
+declaration ends. Covered per language family: types, functions,
+methods, properties and constants (C-family, JS/TS, Python, Rust
+`impl` blocks, Go receivers, Ruby/Lua/Shell/PHP/Haskell), Markdown
+headings (fence bodies skipped), JSON/YAML keys, TOML sections and
+keys, XML/HTML tags (id/class as detail), CSS selectors including
+`@media`, and SQL `CREATE` objects. Local variables are not
+symbols. This is lexical outline, not semantic analysis: no type
+resolution, and an unknown language yields no symbols instead of a
+guess. Wire it as the view's `outlineProvider` for sticky scroll
+(the enclosing declarations pin to the viewport top, click jumps
+to the declaration), and/or render `SweetEditorOutline` beside the
+editor as a symbol panel. Core model: `DocumentSymbol` /
+`SymbolKind` / `OutlineProvider`, with `enclosingSymbols(line)`
+(breadcrumb chain) and `stickySymbols(firstVisibleLine, maxCount)`
+as pure helpers.
+
 ## API (DSL)
 
 ```kotlin

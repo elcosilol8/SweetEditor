@@ -222,6 +222,18 @@ guides and the caret bracket pair; the syntax module's
 `SyntaxStructureProvider` (`highlighter.structureProvider()`)
 derives them from the lexers, and the view feeds them to the core
 gated by the `indentGuides` / `bracketMatching` options.
+Outline works the same way: `OutlineProvider` (core) supplies the
+`DocumentSymbol` tree; the syntax module's `SyntaxOutlineProvider`
+(`highlighter.outlineProvider()`) derives it from the lexers with
+string/comment masking and fold-derived body ranges. The view
+takes `outlineProvider` plus `stickyScroll` (default on) and
+`stickyScrollMaxRows`: the declarations enclosing the first
+visible line pin to the viewport top and clicking a row jumps to
+its declaration (`onOutlineSymbolClick` also fires). Hosts can
+render the tree themselves with `SweetEditorOutline` (indented
+rows, caret symbol highlighted, click reports the symbol), and
+`enclosingSymbols` / `stickySymbols` / `flattenOutline` are pure
+helpers over the tree.
 
 The view takes them as state-hoisted parameters:
 `syntaxProvider: SyntaxProvider? = BasicSyntaxProvider` and

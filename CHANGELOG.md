@@ -1,5 +1,21 @@
 # Changelog
 ## Unreleased
+- Outline and sticky scroll: new core `DocumentSymbol` /
+  `SymbolKind` / `OutlineProvider` with pure `enclosingSymbols`
+  (breadcrumb chain), `stickySymbols` and `flattenOutline`
+  helpers; syntax-module `SyntaxOutlineProvider`
+  (`highlighter.outlineProvider()`) deriving the symbol tree from
+  the lexers — string/comment/preprocessor masking, fold-derived
+  body ranges, types/functions/methods/properties per language
+  family, Markdown headings, JSON/YAML keys, TOML sections,
+  markup tags, CSS selectors, SQL objects; locals are not symbols
+  and unknown language yields none. The view takes
+  `outlineProvider` / `stickyScroll` / `stickyScrollMaxRows` /
+  `onOutlineSymbolClick`: enclosing declarations pin to the
+  viewport top, click jumps to the declaration. New
+  `SweetEditorOutline` panel and `SweetEditorStickyScroll`
+  composables; sample wires both (Outline toggle). Tests:
+  `OutlineTest` (core + compose), `SyntaxOutlineTest`.
 - Structure from syntax: new core `StructureProvider` /
   `BracketPair` and syntax-module `SyntaxStructureProvider`
   (`highlighter.structureProvider()`) deriving indent guides per

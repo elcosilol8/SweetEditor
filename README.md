@@ -24,7 +24,8 @@ null disables an input. Real highlighting lives in
 XML, HTML, JSON, CSS, Markdown, JavaScript, TypeScript, Python,
 Rust, Go, Shell, YAML, SQL, Swift, Dart, PHP, Ruby, TOML, Lua,
 Scala, Groovy and Haskell,
-including heredocs, syntax-derived folding (`SyntaxFoldProvider`)
+including heredocs, syntax-derived folding (`SyntaxFoldProvider`),
+outline symbols (`SyntaxOutlineProvider`) with sticky scroll
 and embedded HTML
 `<script>`/`<style>` bodies and Markdown fence bodies;
 `syntaxHighlighter { ... }` DSL;

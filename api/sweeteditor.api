@@ -2,6 +2,8 @@
 core: EditorDocument, TokenKind, SyntaxSpan, FoldRange, Selection,
   SyntaxProvider, FoldProvider, BraceFoldProvider, BasicSyntaxProvider,
   BracketPair, StructureProvider,
+  SymbolKind, DocumentSymbol, OutlineProvider,
+  flatten, flattenOutline, enclosingSymbols, stickySymbols,
   SweetEditorState, Cursor, EditorClipboard, InMemoryClipboard,
   wordBoundaryBefore, wordBoundaryAfter, pageCursor,
   SpanLayer, LayerSpan, DiagnosticSeverity, Diagnostic, InlayHint,
@@ -40,7 +42,9 @@ core: EditorDocument, TokenKind, SyntaxSpan, FoldRange, Selection,
 compose: SweetEditorTheme, SweetEditorView, DefaultCompletionPopup,
   CompletionPopup, SweetEditorSearchBar, sweetEditorThemeFromMaterialTheme,
   SelectionToolbarAction, selectionToolbarActions, SweetEditorSelectionToolbar,
-  SweetEditorDiagnosticCard, diagnosticsAt, adjacentDiagnostic
+  SweetEditorDiagnosticCard, diagnosticsAt, adjacentDiagnostic,
+  OutlineRow, outlineRows, SymbolKind.label,
+  SweetEditorStickyScroll, SweetEditorOutline
 native: NativeLoadResult, SweetEditorNative, NativeDocumentBridge,
   UnavailableNativeBridge, nativeBridge, NativeTextMeasurer,
   NativeEditorSession, SearchActionKind, DecorationBatchKind,
@@ -55,4 +59,5 @@ native: NativeLoadResult, SweetEditorNative, NativeDocumentBridge,
 syntax: SyntaxLanguage, SyntaxTheme, SyntaxThemeBuilder, syntaxTheme,
   SyntaxHighlighter, SyntaxHighlighterBuilder, syntaxHighlighter,
   IncrementalHighlighter, SyntaxFoldProvider, SyntaxHighlighter.foldProvider,
-  SyntaxStructureProvider, SyntaxHighlighter.structureProvider
+  SyntaxStructureProvider, SyntaxHighlighter.structureProvider,
+  SyntaxOutlineProvider, SyntaxHighlighter.outlineProvider
