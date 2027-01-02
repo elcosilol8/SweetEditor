@@ -42,3 +42,13 @@ elseif(WIN32)
 else()
   target_link_libraries(sweeteditor_jni PRIVATE sweeteditor)
 endif()
+
+# Strip debug symbols from the shipped library: AGP does not strip
+# jniLibs that arrive prebuilt through an AAR, and the core is large
+# enough that .symtab/debug_info dominate the APK. Dynamic symbols
+# (the JNI entry points) survive --strip-unneeded; CI verifies both.
+if(CMAKE_STRIP AND NOT WIN32)
+  add_custom_command(TARGET sweeteditor_jni POST_BUILD
+    COMMAND ${CMAKE_STRIP} --strip-unneeded $<TARGET_FILE:sweeteditor_jni>
+    COMMENT "Stripping sweeteditor_jni")
+endif()
