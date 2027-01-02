@@ -118,7 +118,7 @@ class TextMateGrammarTest {
         // val keyword (case-insensitive scoped (?i:...)-style directive
         // is exercised on RETURN below), total variable, = operator.
         assertEquals(TokenKind.KEYWORD, kindAt(spans, 1, 2))
-        assertEquals(TokenKind.PROPERTY, kindAt(spans, 1, 7))
+        assertEquals(TokenKind.VARIABLE, kindAt(spans, 1, 7))
         assertEquals(TokenKind.OPERATOR, kindAt(spans, 1, 13))
         assertEquals(TokenKind.NUMBER, kindAt(spans, 1, 15))
         assertEquals(TokenKind.NUMBER, kindAt(spans, 1, 21)) // 0xFF via \h
@@ -192,7 +192,7 @@ class TextMateGrammarTest {
             """.trimIndent(),
         )
         val spans = TextMateHighlighter(grammar).highlight("aa = aa")
-        assertEquals(TokenKind.PROPERTY, kindAt(spans, 0, 0))
+        assertEquals(TokenKind.VARIABLE, kindAt(spans, 0, 0))
         assertEquals(TokenKind.CONSTANT, kindAt(spans, 0, 5))
     }
 
@@ -361,7 +361,7 @@ class TextMateRegexTest {
             { "scopeName": "source.test", "patterns": [
               { "match": "(?i)hello", "name": "keyword.other" },
               { "match": "(?<word>[[:alpha:]]+) \\k<word>", "name": "string.other" },
-              { "match": "(?<=\\.)[[:alnum:]]+", "name": "variable.other" },
+              { "match": "(?<=\\.)[[:alnum:]]+", "name": "variable.other.property" },
               { "match": "^\\h+${'$'}", "name": "constant.numeric" }
             ] }
             """.trimIndent(),
