@@ -1,5 +1,25 @@
 # Changelog
 ## Unreleased
+- Optional TextMate module `:sweeteditor-textmate`: own pure-Kotlin
+  engine (no external TextMate/tree-sitter dependency, no bundled
+  grammars — the host supplies grammar JSON and its license) loading
+  TextMate JSON grammars (`patterns`/`repository`/`include`
+  `#name`/`$self`/`$base`, `match`, `begin`/`end`, `begin`/`while`,
+  captures incl. sub-patterns, `name`/`contentName`,
+  `applyEndPatternLast`, end-pattern backreferences) into
+  `SyntaxSpan`s on all targets, incremental per line with rule-stack
+  resync and `lastUpdateLinesLexed`. Oniguruma patterns are
+  translated to Kotlin `Regex` once at parse (POSIX classes, `\h`,
+  `(?i)`/scoped flags/`(?x)`, lookaround, named groups, `\A`/`\z`/
+  leading `\G`); unsupported constructs (atomic groups, possessive
+  quantifiers, `\p{...}`, conditionals, subroutines, `\K`, external
+  grammar includes, ...) fail loudly at parse with the pattern named.
+  Earliest-match selection uses literal-prefix/first-character
+  prefilters so most patterns never run their regex at a position.
+  Scope-to-`TokenKind` mapping with host overrides. Sample gained a
+  `textmate` chip loading an embedded own grammar from JSON. Tests:
+  `TextMateGrammarTest`, `TextMateRegexTest`, `TextMatePerfTest`
+  (50k lines + one-line edit). See docs/TEXTMATE.md.
 - Outline and sticky scroll: new core `DocumentSymbol` /
   `SymbolKind` / `OutlineProvider` with pure `enclosingSymbols`
   (breadcrumb chain), `stickySymbols` and `flattenOutline`

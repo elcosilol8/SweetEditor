@@ -61,3 +61,5 @@ syntax: SyntaxLanguage, SyntaxTheme, SyntaxThemeBuilder, syntaxTheme,
   IncrementalHighlighter, SyntaxFoldProvider, SyntaxHighlighter.foldProvider,
   SyntaxStructureProvider, SyntaxHighlighter.structureProvider,
   SyntaxOutlineProvider, SyntaxHighlighter.outlineProvider
+textmate: TextMateException, TextMateGrammar, TextMateScopeMapping,
+  TextMateHighlighter, TextMateIncrementalHighlighter

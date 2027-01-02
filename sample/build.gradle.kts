@@ -15,6 +15,7 @@ kotlin {
             implementation(project(":sweeteditor-compose"))
             implementation(project(":sweeteditor-native"))
             implementation(project(":sweeteditor-syntax"))
+            implementation(project(":sweeteditor-textmate"))
             implementation(libs.compose.ui); implementation(libs.compose.foundation); implementation(libs.compose.material3)
         } }
         // Desktop runtime for the runnable sample (`./gradlew :sample:run`).

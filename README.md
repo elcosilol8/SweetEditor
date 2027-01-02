@@ -29,7 +29,11 @@ outline symbols (`SyntaxOutlineProvider`) with sticky scroll
 and embedded HTML
 `<script>`/`<style>` bodies and Markdown fence bodies;
 `syntaxHighlighter { ... }` DSL;
-docs/SYNTAX.md) and is what the sample uses. The editor theme derives from the surrounding
+docs/SYNTAX.md) and is what the sample uses. An optional
+`:sweeteditor-textmate` module highlights from a host-supplied
+TextMate grammar JSON instead (own engine, no bundled grammars;
+docs/TEXTMATE.md); the sample's `textmate` chip loads an embedded
+grammar. The editor theme derives from the surrounding
 Material 3 theme by default (`SweetEditorTheme.fromColorScheme(...)`
 / `sweetEditorThemeFromMaterialTheme()`), and an explicit
 `SweetEditorTheme` pins a palette instead. Soft-keyboard IME on all
@@ -40,7 +44,8 @@ docs/API.md.
 
 ## Targets and limits
 
-All modules (`sweeteditor-core`, `sweeteditor-compose`, `sweeteditor-native`, `sweeteditor-syntax`)
+All modules (`sweeteditor-core`, `sweeteditor-compose`, `sweeteditor-native`, `sweeteditor-syntax`,
+`sweeteditor-textmate`)
 declare the full KMP target set: Android, JVM desktop, iOS arm64, iOS
 simulator arm64, JS (browser + Node) and Wasm/JS (browser + Node). CI runs
 JVM, JS/Node and Wasm/Node tests plus Android compilation on Ubuntu, and iOS

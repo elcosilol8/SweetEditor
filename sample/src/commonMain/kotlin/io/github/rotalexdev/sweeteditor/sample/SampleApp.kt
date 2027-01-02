@@ -49,6 +49,8 @@ import io.github.rotalexdev.sweeteditor.syntax.foldProvider
 import io.github.rotalexdev.sweeteditor.syntax.outlineProvider
 import io.github.rotalexdev.sweeteditor.syntax.structureProvider
 import io.github.rotalexdev.sweeteditor.syntax.syntaxHighlighter
+import io.github.rotalexdev.sweeteditor.textmate.TextMateGrammar
+import io.github.rotalexdev.sweeteditor.textmate.TextMateHighlighter
 
 private val sampleCode = """
     package demo
@@ -267,6 +269,46 @@ private val sampleDocuments: Map<SyntaxLanguage, String> = mapOf(
     """.trimIndent(),
 )
 
+/**
+ * Own mini TextMate grammar embedded as JSON, proving the
+ * :sweeteditor-textmate path: the host supplies the grammar (and its
+ * license), the module bundles none. Written for this sample.
+ */
+private val sampleTextMateGrammarJson = """
+{
+  "name": "SweetScript",
+  "scopeName": "source.sweetscript",
+  "patterns": [
+    { "match": "//.*$", "name": "comment.line.double-slash.sweetscript" },
+    {
+      "name": "string.quoted.double.sweetscript",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        { "match": "\\\\.", "name": "constant.character.escape.sweetscript" }
+      ]
+    },
+    {
+      "match": "\\b(fun)\\s+([A-Za-z_]\\w*)",
+      "captures": {
+        "1": { "name": "keyword.control.sweetscript" },
+        "2": { "name": "entity.name.function.sweetscript" }
+      }
+    },
+    { "match": "\\b(val|return|if|else)\\b", "name": "keyword.control.sweetscript" },
+    { "match": "\\b\\d+(\\.\\d+)?\\b", "name": "constant.numeric.sweetscript" }
+  ]
+}
+""".trimIndent()
+
+private val sampleTextMateDocument = """
+    // Highlighted by a TextMate grammar loaded from JSON
+    fun greet(name) {
+        val message = "hello \"sweet\""
+        return message
+    }
+""".trimIndent()
+
 private val darkTheme = SweetEditorTheme()
 
 private val lightTheme = SweetEditorTheme(
@@ -332,34 +374,52 @@ public fun SampleApp(modifier: Modifier = Modifier) {
     // view plus the toggleable outline panel beside it.
     val outlineProvider = remember { highlighter.outlineProvider() }
     var outlineVisible by remember { mutableStateOf(false) }
-    val state = remember(language) {
+    // TextMate path: grammar JSON parsed once, incremental provider
+    // like the built-in lexers. The chip row toggles it.
+    var useTextMate by remember { mutableStateOf(false) }
+    val textMateProvider = remember {
+        TextMateHighlighter(TextMateGrammar.parse(sampleTextMateGrammarJson)).provider()
+    }
+    val state = remember(language, useTextMate) {
         SweetEditorState(
-            EditorDocument(sampleDocuments.getValue(language), language.id),
+            if (useTextMate) {
+                EditorDocument(sampleTextMateDocument, "sweetscript")
+            } else {
+                EditorDocument(sampleDocuments.getValue(language), language.id)
+            },
         ).apply {
-            if (language == SyntaxLanguage.KOTLIN) decorations = EditorDecorations(
-                diagnostics = listOf(
-                    Diagnostic(
-                        line = 4,
-                        start = 18,
-                        end = 34,
-                        severity = DiagnosticSeverity.WARNING,
-                        message = "Prefer a string template",
-                        source = "sample",
+            if (!useTextMate && language == SyntaxLanguage.KOTLIN) {
+                decorations = EditorDecorations(
+                    diagnostics = listOf(
+                        Diagnostic(
+                            line = 4,
+                            start = 18,
+                            end = 34,
+                            severity = DiagnosticSeverity.WARNING,
+                            message = "Prefer a string template",
+                            source = "sample",
+                        ),
                     ),
-                ),
-                inlayHints = listOf(InlayHint(line = 10, col = 14, text = ": String")),
-                ghostText = listOf(GhostText(line = 11, col = 19, text = " // prints the greeting")),
-                codeLens = listOf(CodeLens(line = 9, title = "Run main", commandId = "sample.run")),
-                gutterIcons = listOf(GutterIcon(line = 9, iconId = 1, tooltip = "breakpoint")),
-                links = listOf(
-                    EditorLink(
-                        line = 2,
-                        start = 3,
-                        end = 14,
-                        target = "https://github.com/elcosilol8/SweetEditor",
+                    inlayHints = listOf(InlayHint(line = 10, col = 14, text = ": String")),
+                    ghostText = listOf(
+                        GhostText(line = 11, col = 19, text = " // prints the greeting"),
                     ),
-                ),
-            )
+                    codeLens = listOf(
+                        CodeLens(line = 9, title = "Run main", commandId = "sample.run"),
+                    ),
+                    gutterIcons = listOf(
+                        GutterIcon(line = 9, iconId = 1, tooltip = "breakpoint"),
+                    ),
+                    links = listOf(
+                        EditorLink(
+                            line = 2,
+                            start = 3,
+                            end = 14,
+                            target = "https://github.com/elcosilol8/SweetEditor",
+                        ),
+                    ),
+                )
+            }
         }
     }
     var dark by remember { mutableStateOf(true) }
@@ -442,19 +502,36 @@ public fun SampleApp(modifier: Modifier = Modifier) {
                     text = candidate.id,
                     style = chipStyle,
                     modifier = Modifier
-                        .background(if (candidate == language) theme.keyword else theme.selection)
-                        .clickable { language = candidate }
+                        .background(
+                            if (!useTextMate && candidate == language) {
+                                theme.keyword
+                            } else {
+                                theme.selection
+                            },
+                        )
+                        .clickable {
+                            language = candidate
+                            useTextMate = false
+                        }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                 )
             }
+            BasicText(
+                text = "textmate",
+                style = chipStyle,
+                modifier = Modifier
+                    .background(if (useTextMate) theme.keyword else theme.selection)
+                    .clickable { useTextMate = true }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
         }
         Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
         SweetEditorView(
             state = state,
-            syntaxProvider = syntaxProvider,
-            foldProvider = foldProvider,
-            structureProvider = structureProvider,
-            outlineProvider = outlineProvider,
+            syntaxProvider = if (useTextMate) textMateProvider else syntaxProvider,
+            foldProvider = if (useTextMate) null else foldProvider,
+            structureProvider = if (useTextMate) null else structureProvider,
+            outlineProvider = if (useTextMate) null else outlineProvider,
             modifier = Modifier.weight(1f).fillMaxSize(),
             theme = theme,
             editable = editable,

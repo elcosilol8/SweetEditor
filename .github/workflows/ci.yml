@@ -25,7 +25,7 @@ jobs:
           grep -qi "MIT" external/SweetEditor/LICENSE*
           test -f LICENSE && test -f NOTICE
       - name: JVM tests (all modules)
-        run: ./gradlew :sweeteditor-core:jvmTest :sweeteditor-compose:jvmTest :sweeteditor-native:jvmTest :sweeteditor-syntax:jvmTest :sample:compileKotlinJvm --stacktrace
+        run: ./gradlew :sweeteditor-core:jvmTest :sweeteditor-compose:jvmTest :sweeteditor-native:jvmTest :sweeteditor-syntax:jvmTest :sweeteditor-textmate:jvmTest :sample:compileKotlinJvm --stacktrace
       # Real offscreen capture of SweetEditorView (ImageComposeScene in
       # ScreenshotTest, part of compose jvmTest above): upload the PNG
       # so the rendered editor can be inspected visually, not only by
@@ -98,18 +98,18 @@ jobs:
       # submodule prebuilt into js/wasmJs resources. No Kotlin fallback:
       # a missing module fails preload and therefore the test.
       - name: JS tests on Node (all modules)
-        run: ./gradlew :sweeteditor-core:jsNodeTest :sweeteditor-compose:jsNodeTest :sweeteditor-native:jsNodeTest :sweeteditor-syntax:jsNodeTest --stacktrace
+        run: ./gradlew :sweeteditor-core:jsNodeTest :sweeteditor-compose:jsNodeTest :sweeteditor-native:jsNodeTest :sweeteditor-syntax:jsNodeTest :sweeteditor-textmate:jsNodeTest --stacktrace
       # Compose/Wasm loads Skiko, which cannot fetch its wasm in Node;
       # compose is compile-verified (main+test) here. Browser runtime
       # proof is the served-sample smoke above (headless Chrome), not
       # Karma. Core/native run on Node.
       - name: Wasm tests on Node (core+native) + compose compile
-        run: ./gradlew :sweeteditor-core:wasmJsNodeTest :sweeteditor-native:wasmJsNodeTest :sweeteditor-syntax:wasmJsNodeTest :sweeteditor-compose:compileTestKotlinWasmJs --stacktrace
+        run: ./gradlew :sweeteditor-core:wasmJsNodeTest :sweeteditor-native:wasmJsNodeTest :sweeteditor-syntax:wasmJsNodeTest :sweeteditor-textmate:wasmJsNodeTest :sweeteditor-compose:compileTestKotlinWasmJs --stacktrace
       - name: Dokka API docs
         run: |
           set -e
-          ./gradlew :sweeteditor-core:dokkaGeneratePublicationHtml :sweeteditor-compose:dokkaGeneratePublicationHtml :sweeteditor-native:dokkaGeneratePublicationHtml :sweeteditor-syntax:dokkaGeneratePublicationHtml --stacktrace
-          for m in sweeteditor-core sweeteditor-compose sweeteditor-native sweeteditor-syntax; do
+          ./gradlew :sweeteditor-core:dokkaGeneratePublicationHtml :sweeteditor-compose:dokkaGeneratePublicationHtml :sweeteditor-native:dokkaGeneratePublicationHtml :sweeteditor-syntax:dokkaGeneratePublicationHtml :sweeteditor-textmate:dokkaGeneratePublicationHtml --stacktrace
+          for m in sweeteditor-core sweeteditor-compose sweeteditor-native sweeteditor-syntax sweeteditor-textmate; do
             test -f "$m/build/dokka/html/index.html"
             echo "$m dokka pages: $(find "$m/build/dokka/html" -name '*.html' | wc -l)"
           done
@@ -121,6 +121,7 @@ jobs:
             sweeteditor-compose/build/dokka/html
             sweeteditor-native/build/dokka/html
             sweeteditor-syntax/build/dokka/html
+            sweeteditor-textmate/build/dokka/html
           if-no-files-found: error
       # publishToMavenLocal packages the Android AAR and the JVM jar; the
       # sweeteditor-jni plugin CMake-builds libsweeteditor_jni.so for
@@ -166,7 +167,7 @@ jobs:
             unzip -l "$JAR" | grep -q "sweeteditor_c_abi.wasm"
           done
       - name: Compile Android (all modules)
-        run: ./gradlew :sweeteditor-core:compileAndroidMain :sweeteditor-compose:compileAndroidMain :sweeteditor-native:compileAndroidMain :sweeteditor-syntax:compileAndroidMain :sample:compileAndroidMain --stacktrace
+        run: ./gradlew :sweeteditor-core:compileAndroidMain :sweeteditor-compose:compileAndroidMain :sweeteditor-native:compileAndroidMain :sweeteditor-syntax:compileAndroidMain :sweeteditor-textmate:compileAndroidMain :sample:compileAndroidMain --stacktrace
       - name: Assemble Android sample APK (per-ABI splits)
         run: |
           set -e
@@ -297,11 +298,11 @@ jobs:
           :sweeteditor-core:compileKotlinIosArm64 :sweeteditor-core:compileKotlinIosSimulatorArm64
           :sweeteditor-compose:compileKotlinIosArm64 :sweeteditor-compose:compileKotlinIosSimulatorArm64
           :sweeteditor-native:compileKotlinIosArm64 :sweeteditor-native:compileKotlinIosSimulatorArm64
-          :sweeteditor-syntax:compileKotlinIosArm64 :sweeteditor-syntax:compileKotlinIosSimulatorArm64
+          :sweeteditor-syntax:compileKotlinIosArm64 :sweeteditor-textmate:compileKotlinIosArm64 :sweeteditor-syntax:compileKotlinIosSimulatorArm64 :sweeteditor-textmate:compileKotlinIosSimulatorArm64
           :sample:compileKotlinIosArm64 :sample:compileKotlinIosSimulatorArm64
           --stacktrace
       - name: iOS simulator tests (all modules)
-        run: ./gradlew :sweeteditor-core:iosSimulatorArm64Test :sweeteditor-compose:iosSimulatorArm64Test :sweeteditor-native:iosSimulatorArm64Test :sweeteditor-syntax:iosSimulatorArm64Test --stacktrace
+        run: ./gradlew :sweeteditor-core:iosSimulatorArm64Test :sweeteditor-compose:iosSimulatorArm64Test :sweeteditor-native:iosSimulatorArm64Test :sweeteditor-syntax:iosSimulatorArm64Test :sweeteditor-textmate:iosSimulatorArm64Test --stacktrace
   native:
     name: Native core JNI packaging (AAR + JVM jar, ubuntu)
     runs-on: ubuntu-latest

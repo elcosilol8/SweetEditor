@@ -212,7 +212,11 @@ and `BraceFoldProvider` (`FoldRange` from brace matching). Real
 highlighting is the `:sweeteditor-syntax` module
 (`syntaxHighlighter { ... }.provider()`, incremental lexers for 26
 languages including embedded HTML script/style, Markdown fence
-bodies and Shell/Ruby/PHP heredocs; docs/SYNTAX.md). The same
+bodies and Shell/Ruby/PHP heredocs; docs/SYNTAX.md). Alternatively,
+the optional `:sweeteditor-textmate` module highlights from a
+host-supplied TextMate grammar JSON (`TextMateGrammar.parse(json)`,
+`TextMateHighlighter(grammar).provider()`, incremental with
+`lastUpdateLinesLexed`; no bundled grammars, docs/TEXTMATE.md). The same
 module's `SyntaxFoldProvider` (`highlighter.foldProvider()`)
 derives folds from those lexers — heredocs, tags, indentation,
 keyword blocks, brackets outside strings/comments — instead of
