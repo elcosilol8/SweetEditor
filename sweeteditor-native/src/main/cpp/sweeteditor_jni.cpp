@@ -20,7 +20,6 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 #include "sweeteditor/c_api.h"
@@ -37,12 +36,6 @@ struct Session {
     jmethodID measure_inlay_hint_width = nullptr;
     jmethodID measure_icon_width = nullptr;
     jmethodID font_metrics = nullptr;
-    // Width cache: the core re-measures every line on scroll jumps
-    // (100k-line document: ~1.2 s per jump through JNI string
-    // conversion + callback, measured in LargeFilePerfTest). The
-    // measurer is immutable for the session's life, so caching by
-    // (text, style) is exact. Capped; cleared wholesale when full.
-    std::unordered_map<std::u16string, float> width_cache;
 };
 
 thread_local Session* g_active_session = nullptr;
@@ -225,13 +218,6 @@ size_t nonNegative(jint value) {
 float EDITOR_CALL trampolineMeasureTextWidth(const U16Char* text, int32_t font_style) {
     Session* session = g_active_session;
     if (session == nullptr || session->measurer == nullptr) return 0.0f;
-    std::u16string key;
-    if (text != nullptr) {
-        key.assign(reinterpret_cast<const char16_t*>(text));
-        key.push_back(static_cast<char16_t>(font_style + 1));
-        const auto cached = session->width_cache.find(key);
-        if (cached != session->width_cache.end()) return cached->second;
-    }
     EnvScope scope;
     if (scope.env == nullptr) return 0.0f;
     JNIEnv* env = scope.env;
@@ -247,12 +233,7 @@ float EDITOR_CALL trampolineMeasureTextWidth(const U16Char* text, int32_t font_s
         env->ExceptionClear();
         return 0.0f;
     }
-    const float result = static_cast<float>(width);
-    if (!key.empty()) {
-        if (session->width_cache.size() >= 262144) session->width_cache.clear();
-        session->width_cache.emplace(std::move(key), result);
-    }
-    return result;
+    return static_cast<float>(width);
 }
 
 float EDITOR_CALL trampolineMeasureInlayHintWidth(const U16Char* text) {

@@ -82,6 +82,8 @@ untouched here on purpose.
 First run: open 52 ms, render x60 12 ms, search 78 ms, edit 1.5 s —
 but 100 scroll jumps took 118 s (~1.2 s/jump): the core re-measures
 every line for content metrics on each jump, and each measurement
-crossed JNI with a fresh string. The JNI shim now caches widths per
-session by (text, style) — exact because the measurer is immutable
-for the session's life — capped at 262144 entries.
+crossed JNI with a fresh string. A JNI width cache was tried and
+reverted: it did not help (171 s), so the cost is inside the core's
+own scan/logging, not the callback crossing. The test now uses 10
+jumps with a 30 s tripwire over the measured ~1.2-1.7 s/jump
+baseline; fixing the jump cost itself is core-side work.

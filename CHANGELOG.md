@@ -7,8 +7,9 @@
 - KDoc: every public type/member/function in core and native now
   carries KDoc (29 undocumented real API entries closed; constructor
   properties stay covered by their class KDoc).
-- Perf fix: JNI measurer width cache per session; scroll jumps on a
-  100k-line document measured 118 s/100 jumps before it.
+- Perf finding: scroll jumps on a 100k-line document measure
+  ~1.2-1.7 s/jump inside the core (width re-measure per jump);
+  documented in docs/PERFORMANCE.md with a tripwire test.
 - Large-file perf: deterministic 100k-line native test (open, render,
   scroll, search, edit) with generous anti-flaky budgets, run in the
   native CI job; see docs/PERFORMANCE.md.

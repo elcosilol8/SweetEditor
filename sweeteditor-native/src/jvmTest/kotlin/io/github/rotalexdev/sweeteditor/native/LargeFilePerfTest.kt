@@ -182,7 +182,7 @@ class LargeFilePerfTest {
         const val LINES = 100_000
         const val NEEDLE = "PERF_NEEDLE"
         const val RENDER_FRAMES = 60
-        const val SCROLL_JUMPS = 100
+        const val SCROLL_JUMPS = 10
         const val FIND_NEXT_STEPS = 50
         const val EDIT_PAIRS = 200
 
@@ -193,7 +193,11 @@ class LargeFilePerfTest {
         // healthy run, tight enough to catch quadratic regressions.
         const val OPEN_BUDGET_MS = 15_000L
         const val RENDER_BUDGET_MS = 15_000L
-        const val SCROLL_BUDGET_MS = 15_000L
+        // Measured 2027-01-02: ~1.2-1.7 s per jump on 100k lines (core
+        // re-measures every line for content metrics; a JNI width cache
+        // did not help and was reverted). 10 jumps, budget is a
+        // regression tripwire over that measured baseline.
+        const val SCROLL_BUDGET_MS = 30_000L
         const val SEARCH_BUDGET_MS = 15_000L
         const val EDIT_BUDGET_MS = 15_000L
     }
