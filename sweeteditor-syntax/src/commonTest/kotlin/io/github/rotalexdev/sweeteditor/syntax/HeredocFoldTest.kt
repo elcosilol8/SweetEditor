@@ -147,7 +147,7 @@ class HeredocFoldTest {
         assertTrue(Triple(0, TokenKind.KEYWORD, "struct") in spans, spans.toString())
         assertTrue(Triple(1, TokenKind.FUNCTION, "greet") in spans, spans.toString())
         assertTrue(Triple(1, TokenKind.TYPE, "String") in spans, spans.toString())
-        assertTrue(spans.any { it.second == TokenKind.PROPERTY && it.third == "name" }, spans.toString())
+        assertTrue(spans.any { it.second == TokenKind.PARAMETER && it.third == "name" }, spans.toString())
     }
 
     @Test
