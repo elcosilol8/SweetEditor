@@ -62,7 +62,7 @@ kotlin {
         }
     }
     jvm()
-    android {
+    androidLibrary {
         namespace = "io.github.rotalexdev.sweeteditor.native"
         compileSdk = 37
         minSdk = 24
@@ -130,13 +130,13 @@ extensions.configure<org.gradle.api.publish.PublishingExtension> {
 // there). Source links point at the CI-account repo until the owner
 // moves the project; reportUndocumented keeps missing KDoc visible
 // in the CI log without failing the build on day one.
-dokka {
+extensions.configure<org.jetbrains.dokka.gradle.DokkaExtension> {
     moduleName.set("SweetEditor Native")
     dokkaSourceSets.configureEach {
         reportUndocumented.set(true)
         sourceLink {
             localDirectory.set(file("src"))
-            remoteUrl("https://github.com/elcosilol8/SweetEditor/tree/main/sweeteditor-native/src")
+            remoteUrl.set(java.net.URI("https://github.com/elcosilol8/SweetEditor/tree/main/sweeteditor-native/src"))
             remoteLineSuffix.set("#L")
         }
     }
