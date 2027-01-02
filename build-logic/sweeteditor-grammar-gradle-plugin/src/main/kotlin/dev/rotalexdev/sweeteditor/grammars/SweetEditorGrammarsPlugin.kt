@@ -71,8 +71,8 @@ class SweetEditorGrammarsPlugin : Plugin<Project> {
             dependsOn(validateTextMate, validateLexers)
         }
 
-        project.tasks.matching { it.name == "check" }.configureEach { check ->
-            check.dependsOn(validateTextMate, validateLexers)
+        project.tasks.matching { it.name == "check" }.configureEach {
+            dependsOn(validateTextMate, validateLexers)
         }
         wireGeneratedSources(project, generateRegistry)
     }
