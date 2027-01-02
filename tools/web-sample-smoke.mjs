@@ -130,7 +130,12 @@ const port = 19000 + Math.floor(Math.random() * 2000);
 const userDataDir = mkdtempSync(join(tmpdir(), "sweeteditor-chrome-"));
 const chrome = spawn(chromeBinary(), [
   "--headless=new",
-  "--disable-gpu",
+  // Compose/Skiko needs WebGL; --disable-gpu leaves getContext()
+  // returning null and the app dies reading getParameter. SwiftShader
+  // gives a software GL context in headless CI.
+  "--use-gl=angle",
+  "--use-angle=swiftshader",
+  "--enable-unsafe-swiftshader",
   "--no-sandbox",
   "--disable-dev-shm-usage",
   `--remote-debugging-port=${port}`,
@@ -177,10 +182,12 @@ try {
     if (message.method === "Runtime.exceptionThrown") {
       consoleErrors.push(message.params.exceptionDetails?.exception?.description ?? "uncaught exception");
     }
-    if (message.method === "Log.entryAdded" && message.params.entry.level === "error") {
+    if (message.method === "Log.entryAdded" && message.params.entry.level === "error" &&
+        !(message.params.entry.url ?? "").endsWith("/favicon.ico")) {
       consoleErrors.push(message.params.entry.text);
     }
-    if (message.method === "Network.responseReceived" && message.params.response.status >= 400) {
+    if (message.method === "Network.responseReceived" && message.params.response.status >= 400 &&
+        !message.params.response.url.endsWith("/favicon.ico")) {
       httpErrors.push(`${message.params.response.status} ${message.params.response.url}`);
     }
     if (message.method === "Network.loadingFailed") {
