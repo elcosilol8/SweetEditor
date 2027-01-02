@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
@@ -58,6 +59,7 @@ import androidx.compose.ui.input.pointer.isAltPressed
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -83,7 +85,13 @@ import io.github.rotalexdev.sweeteditor.core.CompletionItem
 import io.github.rotalexdev.sweeteditor.core.CompletionProvider
 import io.github.rotalexdev.sweeteditor.core.CoreRenderModel
 import io.github.rotalexdev.sweeteditor.core.CoreSearchState
+import io.github.rotalexdev.sweeteditor.core.CoreTextEdit
+import io.github.rotalexdev.sweeteditor.core.CoreTextPosition
+import io.github.rotalexdev.sweeteditor.core.CoreTextRange
 import io.github.rotalexdev.sweeteditor.core.Diagnostic
+import io.github.rotalexdev.sweeteditor.core.EditorBuiltinCommand
+import io.github.rotalexdev.sweeteditor.core.EditorKeymap
+import io.github.rotalexdev.sweeteditor.core.KeyChord
 import io.github.rotalexdev.sweeteditor.core.EditorClipboard
 import io.github.rotalexdev.sweeteditor.core.EditorLink
 import io.github.rotalexdev.sweeteditor.core.FoldProvider
@@ -106,6 +114,7 @@ import io.github.rotalexdev.sweeteditor.core.encodeBracketGuides
 import io.github.rotalexdev.sweeteditor.core.encodeEditorRenderColors
 import io.github.rotalexdev.sweeteditor.core.encodeFoldRegions
 import io.github.rotalexdev.sweeteditor.core.encodeGestureEvent
+import io.github.rotalexdev.sweeteditor.core.encodeTextEdits
 import io.github.rotalexdev.sweeteditor.core.encodeImeCommandBatch
 import io.github.rotalexdev.sweeteditor.core.encodeIndentGuides
 import io.github.rotalexdev.sweeteditor.core.expandSnippet
@@ -119,7 +128,10 @@ import io.github.rotalexdev.sweeteditor.native.clearMatchedBrackets
 import io.github.rotalexdev.sweeteditor.native.createNativeEditorSession
 import io.github.rotalexdev.sweeteditor.native.ensureCursorVisible
 import io.github.rotalexdev.sweeteditor.native.gotoPositionFast
+import io.github.rotalexdev.sweeteditor.native.applyTextEdits
 import io.github.rotalexdev.sweeteditor.native.handleGestureEvent
+import io.github.rotalexdev.sweeteditor.native.handleKeyEvent
+import io.github.rotalexdev.sweeteditor.native.setKeymap
 import io.github.rotalexdev.sweeteditor.native.imeApplyCommands
 import io.github.rotalexdev.sweeteditor.native.imeBeginSession
 import io.github.rotalexdev.sweeteditor.native.imeEndSession
@@ -218,6 +230,17 @@ import kotlinx.coroutines.delay
  * [onOutlineSymbolClick]. Null provider (the default) or
  * [stickyScroll] off renders no header; symbols are re-queried only
  * when the document snapshot changes, never per scroll frame.
+ * [keymap] rebinds keys through the core keymap: bound chords are
+ * forwarded to the core before the view's own key handling (so a
+ * host binding wins over a default), two-chord sequences included;
+ * COPY/CUT/PASTE bindings execute through the platform clipboard
+ * here because the core has none, and host-defined command ids
+ * report through [onKeymapCommand]. Right-click (secondary mouse
+ * button) raises the Material 3 desktop context menu
+ * (Cut/Copy/Paste/Select all, greyed by state, plus
+ * [contextMenuItems] below a divider; [contextMenu] is its slot):
+ * right-clicking outside the selection moves the caret there first,
+ * inside it keeps the selection, as desktop editors do.
  * Host navigation goes through
  * [io.github.rotalexdev.sweeteditor.core.SweetEditorState.requestGoto]:
  * the view consumes it on the next frame and routes far jumps
@@ -250,6 +273,13 @@ public fun SweetEditorView(
         { diagnostics, onPrevious, onNext, onDismiss ->
             SweetEditorDiagnosticCard(diagnostics, onPrevious, onNext, onDismiss)
         },
+    keymap: EditorKeymap = EditorKeymap.Empty,
+    onKeymapCommand: ((Int) -> Unit)? = null,
+    contextMenuItems: List<EditorContextMenuItem> = emptyList(),
+    contextMenu: @Composable (List<EditorContextMenuItem>, () -> Unit) -> Unit =
+        { items, onDismiss ->
+            SweetEditorContextMenu(expanded = true, items = items, onDismiss = onDismiss)
+        },
 ) {
     val editorTheme = theme ?: sweetEditorThemeFromMaterialTheme()
     val measurer = rememberTextMeasurer()
@@ -276,6 +306,10 @@ public fun SweetEditorView(
     var completionSelected by remember { mutableIntStateOf(0) }
     var completionDismissed by remember { mutableStateOf(false) }
     var selectionToolbarVisible by remember { mutableStateOf(false) }
+    // Desktop context menu anchor in viewport px; null = closed.
+    var contextMenuAt by remember { mutableStateOf<Offset?>(null) }
+    // First chord of an armed two-chord keymap sequence.
+    var pendingKeyChord by remember { mutableStateOf<KeyChord?>(null) }
     var selectionToolbarSize by remember { mutableStateOf(IntSize.Zero) }
     var diagnosticCardSize by remember { mutableStateOf(IntSize.Zero) }
     // Caret position where the user dismissed the diagnostic card;
@@ -765,6 +799,12 @@ public fun SweetEditorView(
             syncNative(active)
         }
     }
+    // Host keymap feeds the core wholesale; swapping the instance
+    // rebinds, Empty restores core defaults.
+    LaunchedEffect(session, keymap) {
+        session?.setKeymap(keymap.encode())
+        pendingKeyChord = null
+    }
     val loadError = coreError ?: sessionState?.second
     val completionItems = remember(
         state.document, state.cursor, tick, effectiveEditable, completionProvider, session,
@@ -827,28 +867,60 @@ public fun SweetEditorView(
     LaunchedEffect(state.document, state.cursor) { completionDismissed = false }
     fun acceptCompletion(item: CompletionItem) {
         val active = session ?: return
-        val range = state.completionPrefixRange()
-        active.setSelection(range.startLine, range.startCol, range.endLine, range.endCol)
-        if (item.snippet) {
-            val expanded = expandSnippet(item.insertText)
-            active.insertText(expanded.text)
-            syncNative(active)
-            expanded.tabstops.firstOrNull()?.let { tabstop ->
-                val before = expanded.text.substring(
-                    0,
-                    tabstop.coerceIn(0, expanded.text.length),
+        // LSP semantics: textEdit.range replaces the typed prefix
+        // range, additionalTextEdits land in the same undoable
+        // operation. Without either, the prefix range is replaced
+        // by insertText as before.
+        val mainRange = item.textEdit?.range ?: state.completionPrefixRange()
+        val rawText = item.textEdit?.newText ?: item.insertText
+        val expanded = if (item.snippet) expandSnippet(rawText) else null
+        val mainText = expanded?.text ?: rawText
+        if (item.textEdit != null || item.additionalTextEdits.isNotEmpty()) {
+            fun coreEdit(range: io.github.rotalexdev.sweeteditor.core.Selection, text: String) =
+                CoreTextEdit(
+                    CoreTextRange(
+                        CoreTextPosition(range.startLine, range.startCol),
+                        CoreTextPosition(range.endLine, range.endCol),
+                    ),
+                    text,
                 )
-                val line = range.startLine + before.count { it == '\n' }
-                val col = if ('\n' in before) {
-                    before.length - (before.lastIndexOf('\n') + 1)
-                } else {
-                    range.startCol + before.length
-                }
-                active.setCursor(line, col)
-                syncNative(active)
-            }
+            // Main edit first: the core places the caret from the
+            // first edit, and additional edits (imports) must not
+            // steal it. Ranges are provider positions in the
+            // pre-accept document; the core applies them as one op.
+            active.applyTextEdits(
+                encodeTextEdits(
+                    listOf(coreEdit(mainRange, mainText)) +
+                        item.additionalTextEdits.map { coreEdit(it.range, it.newText) },
+                ),
+            )
+            syncNative(active)
         } else {
-            active.insertText(item.insertText)
+            active.setSelection(
+                mainRange.startLine, mainRange.startCol,
+                mainRange.endLine, mainRange.endCol,
+            )
+            active.insertText(mainText)
+            syncNative(active)
+        }
+        expanded?.tabstops?.firstOrNull()?.let { tabstop ->
+            val before = mainText.substring(0, tabstop.coerceIn(0, mainText.length))
+            // Additional edits above the main range shift its line;
+            // only same-line predecessors shift the column. The
+            // common case (import at top) is a pure line shift.
+            val lineShift = item.additionalTextEdits
+                .filter { it.range.endLine < mainRange.startLine }
+                .sumOf { edit ->
+                    edit.newText.count { it == '\n' } -
+                        (edit.range.endLine - edit.range.startLine)
+                }
+            val line = mainRange.startLine + lineShift + before.count { it == '\n' }
+            val col = if ('\n' in before) {
+                before.length - (before.lastIndexOf('\n') + 1)
+            } else {
+                mainRange.startCol + before.length
+            }
+            active.setCursor(line, col)
             syncNative(active)
         }
         active.ensureCursorVisible()
@@ -1049,6 +1121,76 @@ public fun SweetEditorView(
                             if (event.type != KeyEventType.KeyDown) {
                                 return@onPreviewKeyEvent false
                             }
+                            // Host keymap first: an explicit binding
+                            // wins over every default below. Bound
+                            // chords forward to the core (which owns
+                            // sequence state and built-in execution);
+                            // COPY/CUT/PASTE execute here through the
+                            // platform clipboard, which the core
+                            // does not have; host-defined ids report
+                            // through onKeymapCommand.
+                            if (keymap.bindings.isNotEmpty()) {
+                                val chord = keyChordOf(event)
+                                if (chord != null) {
+                                    val binding = resolveKeyBinding(
+                                        keymap.bindings, pendingKeyChord, chord,
+                                    )
+                                    val sequenceStart = binding == null &&
+                                        isSequenceStart(keymap.bindings, chord)
+                                    if (binding != null || sequenceStart) {
+                                        // Arm the sequence even when a
+                                        // single-chord binding also fired:
+                                        // Ctrl+K then Ctrl+C must still
+                                        // resolve the two-chord binding.
+                                        pendingKeyChord =
+                                            if (isSequenceStart(keymap.bindings, chord)) {
+                                                chord
+                                            } else {
+                                                null
+                                            }
+                                        val modifiers = chord.modifiers
+                                            .fold(0) { acc, m -> acc or m.bit }
+                                        when (binding?.builtinCommand) {
+                                            EditorBuiltinCommand.COPY ->
+                                                state.copy(clipboard)
+                                            EditorBuiltinCommand.CUT -> {
+                                                state.copy(clipboard)
+                                                if (effectiveEditable) {
+                                                    session.backspace()
+                                                    syncNative(session)
+                                                }
+                                            }
+                                            EditorBuiltinCommand.PASTE -> {
+                                                if (effectiveEditable) {
+                                                    clipboard.read()?.let { text ->
+                                                        session.insertText(text)
+                                                        syncNative(session)
+                                                    }
+                                                }
+                                            }
+                                            else -> {
+                                                val result = applyActionResult(
+                                                    session.handleKeyEvent(
+                                                        chord.keyCode, null, modifiers,
+                                                    ),
+                                                )
+                                                val command = result?.command ?: 0
+                                                if (command >
+                                                    EditorBuiltinCommand
+                                                        .TRIGGER_COMPLETION.ordinal
+                                                ) {
+                                                    onKeymapCommand?.invoke(command)
+                                                }
+                                                syncNative(session)
+                                            }
+                                        }
+                                        session.ensureCursorVisible()
+                                        bump()
+                                        return@onPreviewKeyEvent true
+                                    }
+                                    pendingKeyChord = null
+                                }
+                            }
                             val mod = event.isCtrlPressed || event.isMetaPressed
                             if (mod && event.key == Key.F) {
                                 searchVisible = true
@@ -1068,6 +1210,10 @@ public fun SweetEditorView(
                                 state.decorations.diagnostics.isNotEmpty()
                             ) {
                                 navigateDiagnostic(forward = !event.isShiftPressed)
+                                return@onPreviewKeyEvent true
+                            }
+                            if (event.key == Key.Escape && contextMenuAt != null) {
+                                contextMenuAt = null
                                 return@onPreviewKeyEvent true
                             }
                             if (event.key == Key.Escape && searchVisible) {
@@ -1397,6 +1543,46 @@ public fun SweetEditorView(
                                 }
                             }
                         }
+                        .pointerInput(session, density, lineHeight) {
+                            // Desktop context menu: secondary-button
+                            // press raises it at the pointer.
+                            // Right-clicking outside the selection
+                            // moves the caret there first; inside it
+                            // keeps the selection for Cut/Copy.
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    if (event.type != PointerEventType.Press ||
+                                        !event.buttons.isSecondaryPressed
+                                    ) {
+                                        continue
+                                    }
+                                    val change = event.changes.firstOrNull()
+                                        ?: continue
+                                    if (change.type != PointerType.Mouse) continue
+                                    change.consume()
+                                    focusRequester.requestFocus()
+                                    selectionToolbarVisible = false
+                                    val position = currentCoreModel
+                                        ?.positionAt(change.position)
+                                    val selection = state.selection
+                                    val insideSelection = position != null &&
+                                        selection != null &&
+                                        (position.first > selection.startLine ||
+                                            (position.first == selection.startLine &&
+                                                position.second >= selection.startCol)) &&
+                                        (position.first < selection.endLine ||
+                                            (position.first == selection.endLine &&
+                                                position.second <= selection.endCol))
+                                    if (position != null && !insideSelection) {
+                                        session.setCursor(position.first, position.second)
+                                        syncNative(session)
+                                    }
+                                    contextMenuAt = change.position
+                                    bump()
+                                }
+                            }
+                        }
                         .pointerInput(session, effectiveEditable, density, lineHeight) {
                             fun selectWordAt(offset: Offset) {
                                 currentCoreModel?.positionAt(offset)?.let { (l, c) ->
@@ -1424,6 +1610,7 @@ public fun SweetEditorView(
                                 },
                             ) { offset ->
                                 selectionToolbarVisible = false
+                                contextMenuAt = null
                                 focusRequester.requestFocus()
                                 // Clickable decorations first: a
                                 // CodeLens label or gutter icon click
@@ -1743,6 +1930,30 @@ public fun SweetEditorView(
                             }
                             .onSizeChanged { selectionToolbarSize = it },
                     )
+                }
+                contextMenuAt?.let { anchor ->
+                    val builtIns = contextMenuActions(
+                        hasSelection = state.selectedText().isNotEmpty(),
+                        editable = effectiveEditable,
+                        clipboardHasText = !clipboard.read().isNullOrEmpty(),
+                    ).map { (action, enabled) ->
+                        EditorContextMenuItem(
+                            label = contextMenuLabel(action),
+                            enabled = enabled,
+                        ) { runSelectionToolbarAction(action) }
+                    }
+                    val hostItems = contextMenuItems.mapIndexed { index, item ->
+                        if (index == 0) item.copy(dividerBefore = true) else item
+                    }
+                    Box(
+                        Modifier
+                            .align(Alignment.TopStart)
+                            .offset {
+                                IntOffset(anchor.x.toInt(), anchor.y.toInt())
+                            },
+                    ) {
+                        contextMenu(builtIns + hostItems) { contextMenuAt = null }
+                    }
                 }
                 if (diagnosticCardVisible) {
                     // Anchored to the caret line from the core frame,

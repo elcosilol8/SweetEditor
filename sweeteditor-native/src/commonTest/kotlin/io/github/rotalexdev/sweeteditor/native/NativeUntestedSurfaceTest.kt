@@ -20,7 +20,12 @@ import io.github.rotalexdev.sweeteditor.core.CoreTabStopGroup
 import io.github.rotalexdev.sweeteditor.core.CoreTextEdit
 import io.github.rotalexdev.sweeteditor.core.CoreTextPosition
 import io.github.rotalexdev.sweeteditor.core.CoreTextRange
+import io.github.rotalexdev.sweeteditor.core.CompletionTextEdit
 import io.github.rotalexdev.sweeteditor.core.Diagnostic
+import io.github.rotalexdev.sweeteditor.core.EditorBuiltinCommand
+import io.github.rotalexdev.sweeteditor.core.KeyChord
+import io.github.rotalexdev.sweeteditor.core.Selection
+import io.github.rotalexdev.sweeteditor.core.editorKeymap
 import io.github.rotalexdev.sweeteditor.core.DiagnosticSeverity
 import io.github.rotalexdev.sweeteditor.core.EditorDecorations
 import io.github.rotalexdev.sweeteditor.core.EditorLink
@@ -547,6 +552,53 @@ class NativeUntestedSurfaceTest {
             assertEquals(17, decoded.command, "keymap must resolve to SELECT_ALL")
             assertContentEquals(intArrayOf(0, 0, 1, 9), it.selection)
             assertEquals(it.text, it.selectedText())
+        }
+    }
+
+    @Test
+    fun typedKeymapTwoChordAndCustomCommandResolve() {
+        val s = session("val x = 1\nval y = 2") ?: return
+        s.use {
+            it.setCursor(0, 0)
+            val keymap = editorKeymap {
+                bind(KeyChord.ctrl('K'), KeyChord.ctrl('A'), EditorBuiltinCommand.SELECT_ALL)
+                bindCustom(KeyChord.ctrlShift('P'), commandId = 100)
+            }
+            assertNotNull(it.setKeymap(keymap.encode()))
+            // First chord alone executes nothing yet.
+            val first = assertNotNull(it.handleKeyEvent(keyCode = 75, text = null, modifiers = 2))
+            decodeEditorActionResult(first)
+            assertEquals("", it.selectedText())
+            val second = assertNotNull(it.handleKeyEvent(keyCode = 65, text = null, modifiers = 2))
+            assertEquals(17, decodeEditorActionResult(second).command)
+            assertEquals(it.text, it.selectedText())
+            // Host-defined id comes back unexecuted.
+            val custom = assertNotNull(it.handleKeyEvent(keyCode = 80, text = null, modifiers = 3))
+            assertEquals(100, decodeEditorActionResult(custom).command)
+        }
+    }
+
+    @Test
+    fun completionTextEditPlusAdditionalIsOneUndo() {
+        val s = session("pri") ?: return
+        s.use {
+            it.setCursor(0, 3)
+            val main = CompletionTextEdit(Selection(0, 0, 0, 3), "println()")
+            val additional = CompletionTextEdit(Selection(0, 0, 0, 0), "import x\n")
+            fun core(edit: CompletionTextEdit) = CoreTextEdit(
+                CoreTextRange(
+                    CoreTextPosition(edit.range.startLine, edit.range.startCol),
+                    CoreTextPosition(edit.range.endLine, edit.range.endCol),
+                ),
+                edit.newText,
+            )
+            val result = assertNotNull(
+                it.applyTextEdits(encodeTextEdits(listOf(core(main), core(additional)))),
+            )
+            assertTrue(decodeEditorActionResult(result).handled)
+            assertEquals("import x\nprintln()", it.text)
+            it.undo()
+            assertEquals("pri", it.text, "one undo must revert main + additional edits")
         }
     }
 

@@ -410,7 +410,7 @@ public class SweetEditorState(document: EditorDocument) {
         val line = document.lines.getOrElse(cursor.line) { "" }
         val prefix = line.substring(range.startCol, range.endCol)
         return provider.complete(CompletionContext(document, cursor, prefix, triggerChar))
-            .filter { it.label.startsWith(prefix, ignoreCase = true) }
+            .filter { (it.filterText ?: it.label).startsWith(prefix, ignoreCase = true) }
             .sortedBy { it.label.lowercase() }
     }
 

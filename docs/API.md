@@ -140,7 +140,8 @@ id only).
 
 `CompletionProvider` is the host seam: `enabled` (default false),
 `triggerChars` (default `{'.'}`), `complete(CompletionContext)` returning
-`CompletionItem(label, insertText, detail, kind, snippet)` with
+`CompletionItem(label, insertText, detail, kind, snippet, textEdit,
+additionalTextEdits, filterText)` with
 `CompletionKind` TEXT/KEYWORD/FUNCTION/CLASS/PROPERTY/SNIPPET.
 `WordCompletionProvider(words)` is the simple built-in. The view queries
 `state.completions(provider)`, which filters by the word prefix before
@@ -150,7 +151,49 @@ provider that wants the popup closed until typing should return
 does). Accepting an item replaces `completionPrefixRange()` in the core
 session; snippet items (`snippet = true`) expand `$1..$n`,
 `${1:default}` and `$0` via `expandSnippet(...)` and place the caret at
-the first tabstop.
+the first tabstop. LSP-style items set `textEdit`
+(`CompletionTextEdit(range, newText)`), which replaces that range
+instead of the prefix, plus `additionalTextEdits` (e.g. an import)
+applied in the same undoable core operation; `filterText` is matched
+against the typed prefix when it differs from the label.
+
+## Keymap and context menu
+
+`keymap` is a composable input built with the `editorKeymap {}` DSL
+over the core keymap protocol:
+
+```kotlin
+SweetEditorView(
+    state,
+    keymap = editorKeymap {
+        bind(KeyChord.ctrl('K'), EditorBuiltinCommand.SELECT_ALL)
+        bind(KeyChord.ctrl('K'), KeyChord.ctrl('C'), EditorBuiltinCommand.COPY)
+        bindCustom(KeyChord.ctrlShift('P'), commandId = 100)
+    },
+    onKeymapCommand = { commandId -> /* host command */ },
+    contextMenuItems = listOf(
+        EditorContextMenuItem("Go to top") { state.requestGoto(0, 0) },
+    ),
+)
+```
+
+Bound chords forward to the core before the view's own key handling,
+so a host binding wins over a default; two-chord sequences arm on
+the first chord. `EditorBuiltinCommand` ordinals are the core wire
+ids; `bindCustom` ids above the built-in range execute nothing in
+the core and report through `onKeymapCommand`. COPY/CUT/PASTE
+bindings execute through the platform clipboard in the view, since
+the core has none. `EditorKeymap.Empty` (the default) restores core
+defaults. Function/media keys and Period cannot bind (no core key
+code; ASCII 46 is Delete).
+
+Right-click (secondary mouse button) raises the Material 3 desktop
+context menu: Cut/Copy/Paste/Select all greyed by
+selection/editable/clipboard state (`contextMenuActions(...)` is the
+pure rule), host `contextMenuItems` below a divider, `contextMenu`
+slot to render it differently. Right-clicking outside the selection
+moves the caret there first; inside it keeps the selection. Escape
+or a tap dismisses it.
 
 ## Search
 

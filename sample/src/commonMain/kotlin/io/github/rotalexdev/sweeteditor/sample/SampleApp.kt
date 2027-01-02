@@ -29,12 +29,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.rotalexdev.sweeteditor.compose.SweetEditorTheme
 import io.github.rotalexdev.sweeteditor.compose.SweetEditorOutline
+import io.github.rotalexdev.sweeteditor.compose.EditorContextMenuItem
 import io.github.rotalexdev.sweeteditor.compose.SweetEditorView
 import io.github.rotalexdev.sweeteditor.core.CodeLens
 import io.github.rotalexdev.sweeteditor.core.CompletionContext
 import io.github.rotalexdev.sweeteditor.core.CompletionItem
 import io.github.rotalexdev.sweeteditor.core.CompletionKind
 import io.github.rotalexdev.sweeteditor.core.CompletionProvider
+import io.github.rotalexdev.sweeteditor.core.CompletionTextEdit
+import io.github.rotalexdev.sweeteditor.core.EditorBuiltinCommand
+import io.github.rotalexdev.sweeteditor.core.KeyChord
+import io.github.rotalexdev.sweeteditor.core.Selection
+import io.github.rotalexdev.sweeteditor.core.editorKeymap
 import io.github.rotalexdev.sweeteditor.core.Diagnostic
 import io.github.rotalexdev.sweeteditor.core.DiagnosticSeverity
 import io.github.rotalexdev.sweeteditor.core.EditorDecorations
@@ -97,7 +103,27 @@ private object SampleCompletionProvider : CompletionProvider {
 
     override fun complete(context: CompletionContext): List<CompletionItem> {
         if (context.prefix.isEmpty() && context.triggerChar == null) return emptyList()
-        return items.filter { it.label.startsWith(context.prefix, ignoreCase = true) }
+        // println demonstrates LSP textEdit: replace the typed
+        // prefix with a snippet call, matched by filterText.
+        val cursor = context.cursor
+        val printlnEdit = CompletionItem(
+            label = "println(...)",
+            detail = "(Any?) -> Unit",
+            kind = CompletionKind.FUNCTION,
+            snippet = true,
+            filterText = "println",
+            textEdit = CompletionTextEdit(
+                Selection(
+                    cursor.line, cursor.col - context.prefix.length,
+                    cursor.line, cursor.col,
+                ),
+                "println(${ '$' }1)",
+            ),
+        )
+        return (listOf(printlnEdit) + items.drop(1))
+            .filter {
+                (it.filterText ?: it.label).startsWith(context.prefix, ignoreCase = true)
+            }
     }
 }
 
@@ -543,6 +569,18 @@ public fun SampleApp(modifier: Modifier = Modifier) {
             onOutlineSymbolClick = { symbol ->
                 status = "Symbol: ${symbol.name} (line ${symbol.line + 1})"
             },
+            // Ctrl+Shift+D duplicates the line down (core built-in);
+            // Ctrl+Shift+P is a host command reported back here.
+            keymap = editorKeymap {
+                bind(KeyChord.ctrlShift('D'), EditorBuiltinCommand.COPY_LINE_DOWN)
+                bindCustom(KeyChord.ctrlShift('P'), commandId = 100)
+            },
+            onKeymapCommand = { command ->
+                status = "Keymap host command $command"
+            },
+            contextMenuItems = listOf(
+                EditorContextMenuItem("Go to top") { state.requestGoto(0, 0) },
+            ),
         )
         if (outlineVisible) {
             SweetEditorOutline(

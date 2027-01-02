@@ -76,13 +76,38 @@ public data class EditorDecorations(
     }
 }
 
-/** Completion item; [snippet] may contain $1..$n tabstops and $0 final stop. */
+/**
+ * One replacement of [range] with [newText], LSP `TextEdit` style:
+ * positions are (line, UTF-16 column) in the document as the
+ * provider saw it. Why a range instead of insert-at-caret: a
+ * completion often replaces more than the typed prefix (the whole
+ * qualified name, a following `()`), and additional edits (an import
+ * added at the top) must land in the same undo step.
+ */
+public data class CompletionTextEdit(
+    public val range: Selection,
+    public val newText: String,
+)
+
+/**
+ * Completion item; [snippet] may contain $1..$n tabstops and $0
+ * final stop. [textEdit], when present, wins over [insertText]:
+ * accepting replaces [CompletionTextEdit.range] with its text
+ * (snippet-expanded when [snippet]) instead of the typed prefix.
+ * [additionalTextEdits] apply in the same undoable operation and
+ * must not overlap [textEdit] (or the prefix range). [filterText]
+ * is what the typed prefix is matched against when it differs from
+ * [label] (LSP semantics); null matches against [label].
+ */
 public data class CompletionItem(
     public val label: String,
     public val insertText: String = label,
     public val detail: String? = null,
     public val kind: CompletionKind = CompletionKind.TEXT,
     public val snippet: Boolean = false,
+    public val textEdit: CompletionTextEdit? = null,
+    public val additionalTextEdits: List<CompletionTextEdit> = emptyList(),
+    public val filterText: String? = null,
 )
 /** Completion item category; host-side only, used to badge items in the popup. */
 public enum class CompletionKind { TEXT, KEYWORD, FUNCTION, CLASS, PROPERTY, SNIPPET }

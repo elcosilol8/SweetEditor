@@ -1,5 +1,20 @@
 # Changelog
 ## Unreleased
+- Desktop context menu: right-click raises a Material 3 menu
+  (Cut/Copy/Paste/Select all greyed by selection/editable/clipboard
+  state, stable shape) plus host `contextMenuItems` below a divider,
+  with a `contextMenu` slot; right-clicking outside the selection
+  moves the caret there first, inside it keeps the selection.
+- Completion `textEdit` semantics: `CompletionItem.textEdit`
+  (LSP-style range replacement, snippet-expanded when `snippet`),
+  `additionalTextEdits` applied in the same undoable core operation
+  (imports), and `filterText` prefix matching.
+- Composable keymap input: `keymap` parameter with the
+  `editorKeymap {}` DSL (`KeyChord.ctrl('K')`, two-chord sequences,
+  `EditorBuiltinCommand`, host command ids via `bindCustom` reported
+  through `onKeymapCommand`) over the core keymap protocol; bound
+  chords win over view defaults, COPY/CUT/PASTE execute through the
+  platform clipboard. Sample wires all three.
 - TextMate registry: `TextMateGrammarRegistry` resolves external
   includes (`source.other`, `source.other#name`) between
   host-supplied grammars, including mutually-including pairs;
