@@ -34,41 +34,41 @@ class SweetEditorGrammarsPlugin : Plugin<Project> {
         val validateTextMate = project.tasks.register(
             "validateTextMateGrammars",
             ValidateTextMateGrammarsTask::class.java,
-        ) { task ->
-            task.group = "verification"
-            task.description = "Validates TextMate grammar JSON files."
-            task.grammars.from(extension.textMateGrammars)
-            task.reportDirectory.set(
+        ) {
+            group = "verification"
+            description = "Validates TextMate grammar JSON files."
+            grammars.from(extension.textMateGrammars)
+            reportDirectory.set(
                 project.layout.buildDirectory.dir("reports/sweeteditor-grammars/textmate"),
             )
         }
         val validateLexers = project.tasks.register(
             "validateLexerDefinitions",
             ValidateLexerDefinitionsTask::class.java,
-        ) { task ->
-            task.group = "verification"
-            task.description = "Validates lexer definition manifests."
-            task.definitions.from(extension.lexerDefinitions)
-            task.reportDirectory.set(
+        ) {
+            group = "verification"
+            description = "Validates lexer definition manifests."
+            definitions.from(extension.lexerDefinitions)
+            reportDirectory.set(
                 project.layout.buildDirectory.dir("reports/sweeteditor-grammars/lexers"),
             )
         }
         val generateRegistry = project.tasks.register(
             "generateGrammarRegistry",
             GenerateGrammarRegistryTask::class.java,
-        ) { task ->
-            task.group = "build"
-            task.description = "Generates the grammar registry source and resources."
-            task.grammars.from(extension.textMateGrammars)
-            task.definitions.from(extension.lexerDefinitions)
-            task.registryPackage.set(extension.registryPackage)
-            task.sourceDirectory.set(
+        ) {
+            group = "build"
+            description = "Generates the grammar registry source and resources."
+            grammars.from(extension.textMateGrammars)
+            definitions.from(extension.lexerDefinitions)
+            registryPackage.set(extension.registryPackage)
+            sourceDirectory.set(
                 project.layout.buildDirectory.dir("generated/sweeteditor-grammars/kotlin"),
             )
-            task.resourceDirectory.set(
+            resourceDirectory.set(
                 project.layout.buildDirectory.dir("generated/sweeteditor-grammars/resources"),
             )
-            task.dependsOn(validateTextMate, validateLexers)
+            dependsOn(validateTextMate, validateLexers)
         }
 
         project.tasks.matching { it.name == "check" }.configureEach { check ->
