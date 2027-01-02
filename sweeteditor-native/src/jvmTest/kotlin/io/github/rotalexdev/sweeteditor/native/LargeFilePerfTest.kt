@@ -136,6 +136,33 @@ class LargeFilePerfTest {
                 assertNotNull(s.renderModel())
             }
 
+            // Far goto: the estimated-scroll host workaround must
+            // land far jumps without the core's exact-goto scan
+            // (~20 s per 11k unvisited lines, docs/PERFORMANCE.md).
+            // Targets alternate across the document so no jump can
+            // hide behind a warm neighbourhood.
+            phase("farGotoEstimated x$FAR_GOTOS (+render each)", FAR_GOTO_BUDGET_MS) {
+                repeat(FAR_GOTOS) { step ->
+                    val line = if (step % 2 == 0) LINES - 1_000 else 1_000
+                    assertTrue(
+                        s.gotoPositionFast(line, 0),
+                        "far jump to $line must take the estimated path",
+                    )
+                    assertEquals(line, s.cursorLine)
+                    val model = assertNotNull(s.renderModel())
+                    assertTrue(
+                        model.lines.any { it.logicalLine == line },
+                        "far goto frame must contain line $line, got " +
+                            "${model.lines.firstOrNull()?.logicalLine}.." +
+                            "${model.lines.lastOrNull()?.logicalLine}",
+                    )
+                    sink += model.lines.size
+                }
+                s.setScroll(0f, 0f)
+                s.setCursor(0, 0)
+                assertNotNull(s.renderModel())
+            }
+
             // Búsqueda: exact known match count, then walk matches.
             phase("search needle + findNext x$FIND_NEXT_STEPS", SEARCH_BUDGET_MS) {
                 s.search(NEEDLE, caseSensitive = true)
@@ -186,6 +213,7 @@ class LargeFilePerfTest {
         const val NEEDLE = "PERF_NEEDLE"
         const val RENDER_FRAMES = 60
         const val SCROLL_JUMPS = 10
+        const val FAR_GOTOS = 10
         const val FIND_NEXT_STEPS = 50
         const val EDIT_PAIRS = 200
 
@@ -198,6 +226,7 @@ class LargeFilePerfTest {
         const val RENDER_BUDGET_MS = 15_000L
         // Page jumps only; far-jump cost is documented, not gated.
         const val SCROLL_BUDGET_MS = 15_000L
+        const val FAR_GOTO_BUDGET_MS = 15_000L
         const val SEARCH_BUDGET_MS = 15_000L
         const val EDIT_BUDGET_MS = 15_000L
     }

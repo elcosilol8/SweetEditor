@@ -77,8 +77,17 @@ report through host callbacks: `onLinkClick(EditorLink)`,
 hit-tested against the core frame (caret untouched, hand pointer
 over clickables); a null callback makes that decoration
 display-only and clicks fall through to caret placement. Gutter
-icons paint as marker dots in their core-resolved rectangles (the
-wrapper has no host glyph mapping for icon ids).
+icons paint the host glyph from `gutterGlyphs` (icon id to glyph
+text, also measured for gutter width) centered in their
+core-resolved rectangles; unmapped ids paint as marker dots.
+Host navigation: `state.requestGoto(line, column, behavior)`
+(`GotoBehavior.TOP/CENTER/BOTTOM`) is consumed by the view on the
+next frame; far jumps route through the estimated-scroll
+workaround (`gotoPositionFast`/`scrollToLineFast` in
+sweeteditor-native) instead of the core's exact goto, which lays
+out every intervening line (see docs/PERFORMANCE.md). Near jumps
+stay exact; on far jumps the caret lands exactly and only the
+scroll position is estimated.
 
 ## State (`sweeteditor-core`)
 

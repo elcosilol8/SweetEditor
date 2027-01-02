@@ -6,7 +6,7 @@ core: EditorDocument, TokenKind, SyntaxSpan, FoldRange, Selection,
   SpanLayer, LayerSpan, DiagnosticSeverity, Diagnostic, InlayHint,
   InlayKind, GhostText, CodeLens, EditorLink, DiffKind, DiffSpan,
   DiffIntraLineStyles, DiffChange, EditorDiff,
-  GutterIcon, EditorDecorations, CompletionItem, CompletionKind,
+  GutterIcon, EditorDecorations, GotoBehavior, GotoRequest, CompletionItem, CompletionKind,
   CompletionContext, CompletionProvider, WordCompletionProvider,
   ExpandedSnippet, expandSnippet, WrapMode, FoldArrowMode,
   WhitespaceMode, CurrentLineMode, ScrollbarMode,
@@ -48,4 +48,6 @@ native: NativeLoadResult, SweetEditorNative, NativeDocumentBridge,
   EditorCommandKind, EditorFloatCommandKind, EditorPayloadCommandKind,
   EditorTextCommandKind, EditorQueryKind, encodeCodePointPairsPayload,
   typed command/query extensions in NativeEditorCommands.kt
-  (scroll/gesture/IME/fold/line-ops/linked/queries)
+  (scroll/gesture/IME/fold/line-ops/linked/queries),
+  FAR_GOTO_THRESHOLD_LINES, estimatedScrollYForLine, isFarGoto,
+  gotoPositionFast, scrollToLineFast (FarGoto.kt)

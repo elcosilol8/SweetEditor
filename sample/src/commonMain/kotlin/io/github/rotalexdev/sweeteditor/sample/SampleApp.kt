@@ -221,6 +221,7 @@ public fun SampleApp(modifier: Modifier = Modifier) {
             onLinkClick = { link -> status = "Link: ${link.target}" },
             onCodeLensClick = { lens -> status = "CodeLens: ${lens.commandId}" },
             onGutterIconClick = { icon -> status = "Gutter icon ${icon.iconId} on line ${icon.line + 1}" },
+            gutterGlyphs = mapOf(1 to "●"),
         )
         if (status.isNotEmpty()) {
             BasicText(

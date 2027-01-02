@@ -111,6 +111,7 @@ import io.github.rotalexdev.sweeteditor.native.applyDecorations
 import io.github.rotalexdev.sweeteditor.native.applyOptions
 import io.github.rotalexdev.sweeteditor.native.createNativeEditorSession
 import io.github.rotalexdev.sweeteditor.native.ensureCursorVisible
+import io.github.rotalexdev.sweeteditor.native.gotoPositionFast
 import io.github.rotalexdev.sweeteditor.native.handleGestureEvent
 import io.github.rotalexdev.sweeteditor.native.imeApplyCommands
 import io.github.rotalexdev.sweeteditor.native.imeBeginSession
@@ -184,7 +185,14 @@ import kotlinx.coroutines.delay
  * [SweetEditorDiagnosticCard]. [onLinkClick], [onCodeLensClick] and
  * [onGutterIconClick] are plain host callbacks; null means the
  * decoration is display-only and clicks fall through to caret
- * placement.
+ * placement. [gutterGlyphs] maps host gutter icon ids to the glyph
+ * text painted in the core-resolved icon rectangle (and measured
+ * for gutter width); unmapped ids keep the marker-dot paint.
+ * Host navigation goes through
+ * [io.github.rotalexdev.sweeteditor.core.SweetEditorState.requestGoto]:
+ * the view consumes it on the next frame and routes far jumps
+ * through the estimated-scroll workaround instead of the core's
+ * exact goto, which lays out every intervening line.
  */
 @Composable
 public fun SweetEditorView(
@@ -199,6 +207,7 @@ public fun SweetEditorView(
     onLinkClick: ((EditorLink) -> Unit)? = null,
     onCodeLensClick: ((CodeLens) -> Unit)? = null,
     onGutterIconClick: ((GutterIcon) -> Unit)? = null,
+    gutterGlyphs: Map<Int, String> = emptyMap(),
     completionPopup: @Composable (List<CompletionItem>, Int, (CompletionItem) -> Unit) -> Unit =
         { items, selectedIndex, onPick -> CompletionPopup(items, selectedIndex, onPick) },
     diagnosticCard: @Composable (List<Diagnostic>, () -> Unit, () -> Unit, () -> Unit) -> Unit =
@@ -279,6 +288,9 @@ public fun SweetEditorView(
             coreError = t.message ?: t::class.simpleName ?: "unknown error"
         }
     }
+    // Live glyph mapping for the measurer: the session (and its
+    // measurer) outlives recompositions, so it reads through this.
+    val currentGutterGlyphs by rememberUpdatedState(gutterGlyphs)
     val sessionState: Pair<NativeEditorSession?, String?>? = remember(state, coreReady) {
         if (!coreReady) {
             null
@@ -286,7 +298,7 @@ public fun SweetEditorView(
             try {
                 val created = createNativeEditorSession(
                     state.document.text,
-                    ComposeNativeMeasurer(measurer, style),
+                    ComposeNativeMeasurer(measurer, style) { currentGutterGlyphs },
                     state.options,
                 )
                 if (created == null) {
@@ -346,6 +358,17 @@ public fun SweetEditorView(
             ),
         ),
     )
+    // Host goto requests (state.requestGoto): consumed on the next
+    // frame after they are set. Far jumps take the estimated-scroll
+    // workaround; exact core goto would lay out every intervening
+    // line and hang on very large files (docs/PERFORMANCE.md).
+    LaunchedEffect(session, tick, state.pendingGoto?.sequence) {
+        val active = session ?: return@LaunchedEffect
+        val request = state.pendingGoto ?: return@LaunchedEffect
+        state.consumeGoto(request)
+        active.gotoPositionFast(request.line, request.column, request.behavior)
+        syncNative(active)
+    }
     // IME is the sole text entry while a core session is live:
     // composition begin/update carry the provisional text, commit
     // carries the final text, and plain typing/deletion arrives as
@@ -1430,6 +1453,7 @@ public fun SweetEditorView(
                         drawCoreRenderModel(
                             coreModel, measurer, style, editorTheme,
                             cursorVisible = cursorBlinkOn,
+                            gutterGlyphs = gutterGlyphs,
                         )
                         // Magnifier: while a touch drag selects, a
                         // zoomed copy of the same core frame floats
@@ -1458,6 +1482,7 @@ public fun SweetEditorView(
                                         translate(-center.x, -center.y) {
                                             drawCoreRenderModel(
                                                 coreModel, measurer, style, editorTheme,
+                                                gutterGlyphs = gutterGlyphs,
                                             )
                                         }
                                     }

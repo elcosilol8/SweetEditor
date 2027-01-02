@@ -1,5 +1,18 @@
 # Changelog
 ## Unreleased
+- Far goto host workaround: `gotoPositionFast` / `scrollToLineFast`
+  (native) route far jumps through estimated pixel scroll +
+  `setCursor` instead of the core's exact goto, which lays out
+  every intervening line (~20 s per 11k unvisited lines measured);
+  near jumps stay exact. Hosts navigate through
+  `SweetEditorState.requestGoto(line, column, behavior)`, consumed
+  by the view on the next frame. `GotoBehavior` (TOP/CENTER/BOTTOM)
+  types the scroll-to-line behavior. The large-file perf test now
+  gates 10 estimated far gotos on 100k lines.
+- Gutter glyph mapping: `SweetEditorView(gutterGlyphs = mapOf(id to
+  glyph))` paints the host glyph centered in the core-resolved icon
+  rectangle and measures it for gutter width; unmapped ids keep
+  the marker dot.
 - Hover + clickable decorations: hovering a diagnostic with the
   mouse raises the diagnostic card anchored to the hovered row
   without moving the caret; clicking a CodeLens label or gutter

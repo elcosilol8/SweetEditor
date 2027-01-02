@@ -127,10 +127,18 @@ visible-range layout correct the estimate as real heights land
 (scroll anchoring on the target line so the view does not drift).
 Until then a far goto on a huge file is effectively a hang.
 
-Host guidance with the current core: prefer pixel `setScroll`
-(estimated `line * lineHeight`) plus `setCursor` for far jumps in
-very large files and accept estimate drift, or page-sized
-`scrollToLine` steps; reserve exact `gotoPosition` for files where
-the intervening lines are already laid out. The view itself only
-uses `ensureCursorVisible` after caret moves, which does not scan
-from line 0.
+Host workaround, implemented: `gotoPositionFast` /
+`scrollToLineFast` (sweeteditor-native, `FarGoto.kt`) route far
+jumps (target and distance both over `FAR_GOTO_THRESHOLD_LINES`,
+default 512) through pixel `setScroll` (estimated
+`line * lineHeight`, line height from the core's layout metrics)
+plus `setCursor`, accepting estimate drift from wrap/CodeLens/
+folds above the target; near jumps keep the exact core path.
+Hosts using the Compose view call
+`SweetEditorState.requestGoto(line, column, behavior)` and the
+view applies the same routing. The perf test gates this: 10
+estimated far gotos alternating across the 100k-line document,
+each asserting the caret and the target line in frame, under the
+same generous 15 s budget the exact path would blow through on
+the first jump. The view itself only uses `ensureCursorVisible`
+after caret moves, which does not scan from line 0.

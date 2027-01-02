@@ -25,6 +25,7 @@ import io.github.rotalexdev.sweeteditor.native.NativeTextMeasurer
 internal class ComposeNativeMeasurer(
     private val measurer: TextMeasurer,
     private val baseStyle: TextStyle,
+    private val gutterGlyphs: () -> Map<Int, String> = { emptyMap() },
 ) : NativeTextMeasurer {
     override fun measureTextWidth(text: String, fontStyle: Int): Float {
         if (text.isEmpty()) return 0f
@@ -38,7 +39,8 @@ internal class ComposeNativeMeasurer(
     override fun measureInlayHintWidth(text: String): Float = measureTextWidth(text, 2)
 
     override fun measureIconWidth(iconId: Int): Float =
-        measurer.measure("M", baseStyle).size.width.toFloat()
+        measurer.measure(gutterGlyphFor(iconId, gutterGlyphs()) ?: "M", baseStyle)
+            .size.width.toFloat()
 
     override fun fontMetrics(): FloatArray {
         val layout = measurer.measure("Mg", baseStyle)
@@ -51,6 +53,14 @@ private fun argb(value: Int, fallback: Color): Color =
     if (value == 0) fallback else Color(value)
 
 /**
+ * Host glyph text for gutter [iconId], or null when unmapped (the
+ * marker-dot paint). Blank mappings count as unmapped: painting
+ * nothing would hide a decoration that still occupies gutter width.
+ */
+internal fun gutterGlyphFor(iconId: Int, gutterGlyphs: Map<Int, String>): String? =
+    gutterGlyphs[iconId]?.takeIf { it.isNotBlank() }
+
+/**
  * Paints the native core's render model verbatim.
  * Why: geometry, colors and visibility were resolved by the MIT core;
  * re-deriving them in Kotlin is exactly the fake engine this replaces.
@@ -61,6 +71,7 @@ internal fun DrawScope.drawCoreRenderModel(
     baseStyle: TextStyle,
     theme: SweetEditorTheme,
     cursorVisible: Boolean = true,
+    gutterGlyphs: Map<Int, String> = emptyMap(),
 ) {
     drawRect(theme.background)
     for (effect in model.rangeEffects) {
@@ -130,19 +141,31 @@ internal fun DrawScope.drawCoreRenderModel(
             strokeWidth = 1f,
         )
     }
-    // Gutter decoration icons: the core resolved their rectangles;
-    // the host icon id has no glyph mapping in the wrapper, so paint
-    // a filled marker dot centered in the core rectangle (clickable
-    // through onGutterIconClick). Drawing nothing would make the
+    // Gutter decoration icons: the core resolved their rectangles.
+    // A host-mapped glyph paints centered in the rectangle; unmapped
+    // ids keep the filled marker dot (clickable through
+    // onGutterIconClick either way). Drawing nothing would make the
     // decoration invisible while still occupying gutter width.
     for (icon in model.gutterIcons) {
-        val radius = minOf(icon.width, icon.height) * 0.32f
-        if (radius > 0f) {
-            drawCircle(
-                color = theme.number,
-                radius = radius,
-                center = Offset(icon.x + icon.width / 2f, icon.y + icon.height / 2f),
+        val glyph = gutterGlyphFor(icon.iconId, gutterGlyphs)
+        if (glyph != null) {
+            val layout = measurer.measure(glyph, baseStyle.copy(color = theme.number))
+            drawText(
+                layout,
+                topLeft = Offset(
+                    icon.x + (icon.width - layout.size.width) / 2f,
+                    icon.y + (icon.height - layout.size.height) / 2f,
+                ),
             )
+        } else {
+            val radius = minOf(icon.width, icon.height) * 0.32f
+            if (radius > 0f) {
+                drawCircle(
+                    color = theme.number,
+                    radius = radius,
+                    center = Offset(icon.x + icon.width / 2f, icon.y + icon.height / 2f),
+                )
+            }
         }
     }
     for (marker in model.foldMarkers) {

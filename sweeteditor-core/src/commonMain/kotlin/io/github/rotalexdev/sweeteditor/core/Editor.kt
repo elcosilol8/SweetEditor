@@ -25,6 +25,25 @@ public data class SyntaxSpan(val line: Int, val start: Int, val end: Int, val ki
 /** One foldable range, fed to the compiled core as a decoration. */
 public data class FoldRange(val startLine: Int, val endLine: Int)
 
+/**
+ * Where a goto/scroll-to-line request lands the target line in the
+ * viewport. Declaration order is the core wire value (0/1/2); do not
+ * reorder.
+ */
+public enum class GotoBehavior { TOP, CENTER, BOTTOM }
+
+/**
+ * One pending host navigation request, created by
+ * [SweetEditorState.requestGoto] and consumed by the view.
+ * [sequence] distinguishes repeated requests for the same position.
+ */
+public data class GotoRequest(
+    val line: Int,
+    val column: Int = 0,
+    val behavior: GotoBehavior = GotoBehavior.TOP,
+    val sequence: Long = 0L,
+)
+
 /** Selection range in 0-based line/column (UTF-16) coordinates. */
 public data class Selection(val startLine: Int, val startCol: Int, val endLine: Int, val endCol: Int) {
     /** The selected text in [doc]; endpoint order does not matter. */
@@ -181,6 +200,43 @@ public class SweetEditorState(document: EditorDocument) {
 
     /** Host scroll position hint, retained across tab switches. */
     public var scrollLine: Int = 0
+
+    /** Pending [requestGoto] the view has not consumed yet, if any. */
+    public var pendingGoto: GotoRequest? = null
+        private set
+
+    private var gotoSequence: Long = 0L
+
+    /**
+     * Asks the view to move the caret to ([line], [column]) and scroll
+     * it into view at [behavior]. Why a request instead of a direct
+     * call: the compiled core session lives inside the view, so the
+     * host cannot drive it synchronously. The view consumes the
+     * request on its next recomposition/frame and routes far jumps
+     * through the estimated-scroll workaround (exact core goto lays
+     * out every intervening line; see docs/PERFORMANCE.md), so this
+     * is safe to call on very large files. Repeated calls replace
+     * the pending request; only the latest is honoured.
+     */
+    public fun requestGoto(
+        line: Int,
+        column: Int = 0,
+        behavior: GotoBehavior = GotoBehavior.TOP,
+    ) {
+        gotoSequence++
+        pendingGoto = GotoRequest(
+            line = line.coerceAtLeast(0),
+            column = column.coerceAtLeast(0),
+            behavior = behavior,
+            sequence = gotoSequence,
+        )
+        scrollLine = line.coerceAtLeast(0)
+    }
+
+    /** View seam: clears [pendingGoto] if it is still [request]. */
+    public fun consumeGoto(request: GotoRequest) {
+        if (pendingGoto?.sequence == request.sequence) pendingGoto = null
+    }
 
     /** Host read-only flag; the view also applies it to the core session. */
     public var readOnly: Boolean = false

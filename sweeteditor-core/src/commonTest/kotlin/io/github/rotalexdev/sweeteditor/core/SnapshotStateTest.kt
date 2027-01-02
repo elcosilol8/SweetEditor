@@ -45,6 +45,29 @@ class SnapshotStateTest {
     }
 
     @Test
+    fun gotoRequestReplacesAndConsumesBySequence() {
+        val s = SweetEditorState(EditorDocument("ab\ncd"))
+        assertNull(s.pendingGoto)
+        s.requestGoto(50_000, 3, GotoBehavior.CENTER)
+        val first = s.pendingGoto
+        assertEquals(50_000, first?.line)
+        assertEquals(3, first?.column)
+        assertEquals(GotoBehavior.CENTER, first?.behavior)
+        assertEquals(50_000, s.scrollLine)
+        // A newer request replaces the pending one; consuming the
+        // stale request must not clear the newer one.
+        s.requestGoto(10)
+        if (first != null) s.consumeGoto(first)
+        assertEquals(10, s.pendingGoto?.line)
+        s.pendingGoto?.let { s.consumeGoto(it) }
+        assertNull(s.pendingGoto)
+        // Negative positions clamp to the document start.
+        s.requestGoto(-1, -2)
+        assertEquals(0, s.pendingGoto?.line)
+        assertEquals(0, s.pendingGoto?.column)
+    }
+
+    @Test
     fun extraCursorsAreDecorations() {
         val s = SweetEditorState(EditorDocument("ab\ncd"))
         s.addCursorAt(1, 1)
