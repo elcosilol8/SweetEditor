@@ -242,8 +242,10 @@ internal class MarkupLexer private constructor(
     }
 
     companion object {
+        // RegexOption, not (?i): inline flags are unsupported on JS.
         private val TYPE_ATTR = Regex(
-            """(?i)(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)')""",
+            """(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)')""",
+            RegexOption.IGNORE_CASE,
         )
         val xml: MarkupLexer = MarkupLexer(html = false)
         val html: MarkupLexer = MarkupLexer(html = true)
