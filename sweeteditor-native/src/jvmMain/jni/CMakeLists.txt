@@ -74,10 +74,14 @@ target_include_directories(sweeteditor_jni PRIVATE
 if(TARGET sweeteditor_static)
   target_link_libraries(sweeteditor_jni PRIVATE sweeteditor_static)
 elseif(WIN32)
+  # dbghelp: the core C API (c_api.cpp) calls MiniDumpWriteDump on
+  # Windows; MinGW does not link dbghelp implicitly, so the JNI DLL
+  # link fails with an undefined reference without it.
   target_link_libraries(sweeteditor_jni PRIVATE
       $<TARGET_OBJECTS:sweeteditor_core_objects>
       $<TARGET_OBJECTS:sweeteditor_c_api_objects>
-      SweetEditor3p::Simdutf)
+      SweetEditor3p::Simdutf
+      dbghelp)
   target_compile_definitions(sweeteditor_jni PRIVATE SWEETEDITOR_STATIC=1)
 else()
   target_link_libraries(sweeteditor_jni PRIVATE sweeteditor)
