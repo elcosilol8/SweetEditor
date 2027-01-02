@@ -18,6 +18,22 @@ android {
         versionName = "0.1.0"
     }
 
+    // One APK per ABI: the native core only ships arm64-v8a + x86_64,
+    // and a universal APK carries both JNI libraries for nothing.
+    // assembleRelease builds both splits; install the arm64 one on a
+    // phone, x86_64 on an emulator.
+    flavorDimensions += "abi"
+    productFlavors {
+        create("arm64") {
+            dimension = "abi"
+            ndk { abiFilters += "arm64-v8a" }
+        }
+        create("x86_64") {
+            dimension = "abi"
+            ndk { abiFilters += "x86_64" }
+        }
+    }
+
     buildTypes {
         release {
             // Minified + resource-shrunk release is the proof that the

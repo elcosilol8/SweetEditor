@@ -7,7 +7,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { submodules: recursive }
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: '21' }
       - uses: gradle/actions/setup-gradle@v4
       - name: Install Android NDK (plugin default 30.0.14904198)
@@ -87,12 +87,20 @@ jobs:
           unzip -l "$AAR"
           unzip -l "$AAR" | grep -q "jni/arm64-v8a/libsweeteditor_jni.so"
           unzip -l "$AAR" | grep -q "jni/x86_64/libsweeteditor_jni.so"
+          # The core is linked statically into the JNI library; a
+          # separate libsweeteditor.so would add 24+ MB per ABI.
+          if unzip -l "$AAR" | grep -q "jni/.*/libsweeteditor\.so"; then
+            echo "FAIL: AAR ships libsweeteditor.so next to the JNI library"; exit 1
+          fi
           # Consumer keep rules must ride in the AAR: JNI is name-based,
           # so a minified consumer without them breaks at runtime.
           unzip -p "$AAR" proguard.txt | grep -q "NativeJni"
           unzip -p "$AAR" proguard.txt | grep -q "NativeTextMeasurer"
           unzip -l "$JAR"
           unzip -l "$JAR" | grep -q "jni/linux-x86_64/libsweeteditor_jni.so"
+          if unzip -l "$JAR" | grep -q "jni/.*/libsweeteditor\.so"; then
+            echo "FAIL: JVM jar ships libsweeteditor.so next to the JNI library"; exit 1
+          fi
       # JS/Wasm jars must carry the compiled core module as resources;
       # without them preloadSweetEditorCore fails at runtime.
       - name: Verify JS/Wasm jars carry compiled core module
@@ -107,51 +115,82 @@ jobs:
           done
       - name: Compile Android (all modules)
         run: ./gradlew :sweeteditor-core:compileAndroidMain :sweeteditor-compose:compileAndroidMain :sweeteditor-native:compileAndroidMain :sample:compileAndroidMain --stacktrace
-      - name: Assemble Android sample APK
+      - name: Assemble Android sample APK (per-ABI splits)
         run: |
           set -e
           ./gradlew :sample-android:assembleDebug --stacktrace
-          APK=$(find sample-android/build/outputs/apk/debug -name "*.apk" | head -1)
-          echo "APK=$APK"; test -n "$APK"
-          unzip -l "$APK" | grep -q "lib/arm64-v8a/libsweeteditor_jni.so"
-          unzip -l "$APK" | grep -q "lib/x86_64/libsweeteditor_jni.so"
+          find sample-android/build/outputs/apk -name "*.apk" -exec ls -lh {} \;
+          ARM_APK=$(find sample-android/build/outputs/apk -path "*arm64*debug*" -name "*.apk" | head -1)
+          X86_APK=$(find sample-android/build/outputs/apk -path "*x86_64*debug*" -name "*.apk" | head -1)
+          echo "ARM_APK=$ARM_APK"; echo "X86_APK=$X86_APK"
+          test -n "$ARM_APK" && test -n "$X86_APK"
+          unzip -l "$ARM_APK" | grep -q "lib/arm64-v8a/libsweeteditor_jni.so"
+          if unzip -l "$ARM_APK" | grep -q "lib/x86_64/"; then
+            echo "FAIL: arm64 split carries x86_64 libraries"; exit 1
+          fi
+          unzip -l "$X86_APK" | grep -q "lib/x86_64/libsweeteditor_jni.so"
+          if unzip -l "$X86_APK" | grep -q "lib/arm64-v8a/"; then
+            echo "FAIL: x86_64 split carries arm64 libraries"; exit 1
+          fi
+          for APK in "$ARM_APK" "$X86_APK"; do
+            if unzip -l "$APK" | grep -q "lib/.*/libsweeteditor\.so"; then
+              echo "FAIL: $APK ships libsweeteditor.so"; exit 1
+            fi
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: sweeteditor-sample-debug-apk
-          path: sample-android/build/outputs/apk/debug/*.apk
+          path: sample-android/build/outputs/apk/**/*.apk
           if-no-files-found: error
       # Release = R8 minify + resource shrink + stripped native libs.
       # This is the consumer-survival proof for the name-based JNI:
       # mapping must keep NativeJni/measurer names, the .so in the APK
       # must have no .symtab, and the APK must be smaller than debug.
-      - name: Assemble minified release APK (strip + R8 proof)
+      - name: Assemble minified release APK splits (strip + R8 proof)
         run: |
           set -e
           ./gradlew :sample-android:assembleRelease --stacktrace
-          APK=$(find sample-android/build/outputs/apk/release -name "*.apk" | head -1)
-          DEBUG_APK=$(find sample-android/build/outputs/apk/debug -name "*.apk" | head -1)
-          echo "APK=$APK"; test -n "$APK"
-          ls -lh "$APK" "$DEBUG_APK"
-          test "$(stat -c%s "$APK")" -lt "$(stat -c%s "$DEBUG_APK")"
-          unzip -l "$APK" | grep -q "lib/arm64-v8a/libsweeteditor_jni.so"
-          MAPPING=sample-android/build/outputs/mapping/release/mapping.txt
-          test -f "$MAPPING"
+          find sample-android/build/outputs/apk -name "*.apk" -exec ls -lh {} \;
+          ARM_APK=$(find sample-android/build/outputs/apk -path "*arm64*release*" -name "*.apk" | head -1)
+          X86_APK=$(find sample-android/build/outputs/apk -path "*x86_64*release*" -name "*.apk" | head -1)
+          echo "ARM_APK=$ARM_APK"; echo "X86_APK=$X86_APK"
+          test -n "$ARM_APK" && test -n "$X86_APK"
+          # Size gate: the universal APK was 53 MB (both ABIs, shared
+          # core with debug info). A split is dex + one stripped JNI
+          # library, so anything near the old size is a regression.
+          for APK in "$ARM_APK" "$X86_APK"; do
+            SIZE=$(stat -c%s "$APK"); echo "$APK $SIZE bytes"
+            test "$SIZE" -lt 12582912
+            if unzip -l "$APK" | grep -q "lib/.*/libsweeteditor\.so"; then
+              echo "FAIL: $APK ships libsweeteditor.so"; exit 1
+            fi
+          done
+          unzip -l "$ARM_APK" | grep -q "lib/arm64-v8a/libsweeteditor_jni.so"
+          if unzip -l "$ARM_APK" | grep -q "lib/x86_64/"; then
+            echo "FAIL: arm64 release split carries x86_64 libraries"; exit 1
+          fi
+          unzip -l "$X86_APK" | grep -q "lib/x86_64/libsweeteditor_jni.so"
+          MAPPING=$(find sample-android/build/outputs/mapping -path "*arm64*" -name mapping.txt | head -1)
+          echo "MAPPING=$MAPPING"; test -n "$MAPPING" && test -f "$MAPPING"
           grep -q "io.github.rotalexdev.sweeteditor.native.NativeJni -> io.github.rotalexdev.sweeteditor.native.NativeJni" "$MAPPING"
           grep -q "ComposeNativeMeasurer -> io.github.rotalexdev.sweeteditor.compose.ComposeNativeMeasurer" "$MAPPING"
           mkdir -p build/release-apk-check
-          unzip -o -q "$APK" "lib/arm64-v8a/libsweeteditor_jni.so" -d build/release-apk-check
+          unzip -o -q "$ARM_APK" "lib/arm64-v8a/libsweeteditor_jni.so" -d build/release-apk-check
           SO=build/release-apk-check/lib/arm64-v8a/libsweeteditor_jni.so
-          file "$SO"
+          file "$SO"; ls -lh "$SO"
           if readelf -S "$SO" | grep -q "\.symtab"; then
             echo "FAIL: release .so still has .symtab (not stripped)"; exit 1
           fi
           readelf -Ws "$SO" | grep -q "Java_io_github_rotalexdev_sweeteditor_native_NativeJni_createSession"
+          if readelf -d "$SO" | grep -q "libsweeteditor\.so"; then
+            echo "FAIL: JNI library depends on libsweeteditor.so"; exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: sweeteditor-sample-release-apk
           path: |
-            sample-android/build/outputs/apk/release/*.apk
-            sample-android/build/outputs/mapping/release/mapping.txt
+            sample-android/build/outputs/apk/**/*.apk
+            sample-android/build/outputs/mapping/**/mapping.txt
           if-no-files-found: error
   ios:
     name: iOS arm64 + simulator (macOS)
@@ -159,7 +198,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { submodules: recursive }
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: '21' }
       - uses: gradle/actions/setup-gradle@v4
       # cinterop (sweeteditor-native) links libsweeteditor.a per target, so
@@ -215,7 +254,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { submodules: recursive }
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: '21' }
       - uses: gradle/actions/setup-gradle@v4
       - name: Install Android NDK (plugin default 30.0.14904198)
@@ -239,6 +278,9 @@ jobs:
           unzip -l "$AAR"
           unzip -l "$AAR" | grep -q "jni/arm64-v8a/libsweeteditor_jni.so"
           unzip -l "$AAR" | grep -q "jni/x86_64/libsweeteditor_jni.so"
+          if unzip -l "$AAR" | grep -q "jni/.*/libsweeteditor\.so"; then
+            echo "FAIL: AAR ships libsweeteditor.so"; exit 1
+          fi
           unzip -l "$JAR"
           unzip -l "$JAR" | grep -q "jni/linux-x86_64/libsweeteditor_jni.so"
           file sweeteditor-native/build/generated/sweeteditor-jni/android/jniLibs/*/libsweeteditor_jni.so

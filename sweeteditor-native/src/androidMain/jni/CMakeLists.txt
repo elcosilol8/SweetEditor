@@ -9,6 +9,12 @@ cmake_minimum_required(VERSION 3.22)
 project(sweeteditor_jni CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(SWEETEDITOR_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+# Static core only: the JNI library links it in, so no separate
+# libsweeteditor.so (24+ MB with debug info) is built or packaged
+# next to it in the AAR/APK/jar. The plugin copies every built
+# shared library, so building the shared core would ship it.
+set(SWEETEDITOR_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+set(SWEETEDITOR_BUILD_STATIC ON CACHE BOOL "" FORCE)
 set(SWEETEDITOR_BUILD_ANDROID_JNI OFF CACHE BOOL "" FORCE)
 set(SWEETEDITOR_BUILD_WASM_C_ABI OFF CACHE BOOL "" FORCE)
 set(SWEETEDITOR_BUILD_WASM_EMBIND OFF CACHE BOOL "" FORCE)

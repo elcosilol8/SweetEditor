@@ -66,3 +66,40 @@ public fun SweetEditorSelectionToolbar(
         }
     }
 }
+
+/** Top-left offset in px for the selection toolbar. */
+internal data class SelectionToolbarOffset(val x: Float, val y: Float)
+
+/**
+ * Where the toolbar floats for a selection, in viewport px.
+ *
+ * Why anchored instead of fixed at the top: on a phone the actions
+ * belong next to the selected text, above it when there is room and
+ * below it near the top edge, always clamped inside the viewport so
+ * a selection at a corner never pushes the toolbar off-screen.
+ * [anchorCenterX] is the selection's horizontal center,
+ * [selectionTop]/[selectionBottom] its vertical extent; all geometry
+ * comes from the core render model, this only places the box.
+ */
+internal fun selectionToolbarOffset(
+    anchorCenterX: Float,
+    selectionTop: Float,
+    selectionBottom: Float,
+    toolbarWidth: Float,
+    toolbarHeight: Float,
+    viewportWidth: Float,
+    viewportHeight: Float,
+    gap: Float,
+    margin: Float,
+): SelectionToolbarOffset {
+    val maxX = maxOf(margin, viewportWidth - toolbarWidth - margin)
+    val x = (anchorCenterX - toolbarWidth / 2f).coerceIn(margin, maxX)
+    val above = selectionTop - toolbarHeight - gap
+    val y = if (above >= margin) {
+        above
+    } else {
+        val maxY = maxOf(margin, viewportHeight - toolbarHeight - margin)
+        (selectionBottom + gap).coerceIn(margin, maxY)
+    }
+    return SelectionToolbarOffset(x, y)
+}

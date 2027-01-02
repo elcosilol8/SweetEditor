@@ -1,5 +1,15 @@
 # Changelog
 ## Unreleased
+- APK size: the core is built static-only and linked into the JNI
+  library, so no separate `libsweeteditor.so` (24+ MB per ABI with
+  debug info) ships in the AAR/APK/jar; `:sample-android` builds
+  per-ABI splits (arm64 / x86_64 flavors) instead of one universal
+  APK, and CI gates each release split under 12 MB with only its own
+  ABI inside. The universal release APK was 53 MB.
+- Selection toolbar floats anchored to the selection geometry from
+  the core frame (above it, below near the top edge, clamped to the
+  viewport) instead of fixed at the top center.
+- Dokka Gradle plugin V2 (`V2EnabledWithHelpers`); setup-java v5.
 - Release proof: `:sample-android` release builds with R8 minify +
   resource shrink; `:sweeteditor-native` and `:sweeteditor-compose`
   ship consumer keep rules for the name-based JNI entry points and

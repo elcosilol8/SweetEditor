@@ -71,6 +71,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -206,6 +207,7 @@ public fun SweetEditorView(
     var completionSelected by remember { mutableIntStateOf(0) }
     var completionDismissed by remember { mutableStateOf(false) }
     var selectionToolbarVisible by remember { mutableStateOf(false) }
+    var selectionToolbarSize by remember { mutableStateOf(IntSize.Zero) }
     var cursorBlinkOn by remember { mutableStateOf(true) }
     // Core animation scheduling: the last action result's flags/delay.
     // Nonzero flags keep the tick loop below alive; zero stops it.
@@ -1298,6 +1300,50 @@ public fun SweetEditorView(
                     }
                 }
                 if (selectionToolbarVisible) {
+                    // Anchored to the selection geometry from the core
+                    // frame (handles when visible, cursor otherwise),
+                    // above it or below near the top edge, clamped to
+                    // the viewport; measured size feeds the next frame.
+                    val model = coreModel
+                    val start = model?.selectionStartHandle
+                    val end = model?.selectionEndHandle
+                    val anchorCenterX = when {
+                        start != null && end != null && (start.visible || end.visible) ->
+                            (start.x + end.x) / 2f
+                        model != null -> model.cursor.x
+                        else -> viewport.width / 2f
+                    }
+                    val selectionTop = when {
+                        start != null && end != null && (start.visible || end.visible) ->
+                            minOf(start.y - start.height, end.y - end.height)
+                        model != null -> model.cursor.y
+                        else -> 0f
+                    }
+                    val selectionBottom = when {
+                        start != null && end != null && (start.visible || end.visible) ->
+                            maxOf(start.y, end.y)
+                        model != null -> model.cursor.y + model.cursor.height
+                        else -> 0f
+                    }
+                    val toolbarOffset = selectionToolbarOffset(
+                        anchorCenterX = anchorCenterX,
+                        selectionTop = selectionTop,
+                        selectionBottom = selectionBottom,
+                        toolbarWidth = if (selectionToolbarSize.width > 0) {
+                            selectionToolbarSize.width.toFloat()
+                        } else {
+                            320f * density
+                        },
+                        toolbarHeight = if (selectionToolbarSize.height > 0) {
+                            selectionToolbarSize.height.toFloat()
+                        } else {
+                            48f * density
+                        },
+                        viewportWidth = viewport.width.toFloat(),
+                        viewportHeight = viewport.height.toFloat(),
+                        gap = 8f * density,
+                        margin = 8f * density,
+                    )
                     SweetEditorSelectionToolbar(
                         actions = selectionToolbarActions(
                             hasSelection = state.selectedText().isNotEmpty(),
@@ -1306,8 +1352,14 @@ public fun SweetEditorView(
                         ),
                         onAction = { runSelectionToolbarAction(it) },
                         modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 8.dp),
+                            .align(Alignment.TopStart)
+                            .offset {
+                                IntOffset(
+                                    toolbarOffset.x.toInt(),
+                                    toolbarOffset.y.toInt(),
+                                )
+                            }
+                            .onSizeChanged { selectionToolbarSize = it },
                     )
                 }
                 if (searchVisible) {
