@@ -356,22 +356,8 @@ public fun SweetEditorView(
         }
     }
     val session = sessionState?.first
-    // Initial folds: the collapsed flag in setFoldRegions alone does
-    // not collapse in the core; toggleFold is authoritative (the
-    // click path does both). Apply once per session, then repaint.
-    LaunchedEffect(session) {
-        val active = session ?: return@LaunchedEffect
-        if (initialFoldedLines.isNotEmpty()) {
-            active.setFoldRegions(
-                encodeFoldRegions(
-                    foldProvider?.folds(state.document) ?: emptyList(),
-                    initialFoldedLines,
-                ),
-            )
-            for (line in initialFoldedLines) active.toggleFold(line)
-            bump()
-        }
-    }
+    // Initial folds ride the collapsed flag in setFoldRegions (see
+    // coreModel below); toggleFold would re-expand them.
     fun syncNative(active: NativeEditorSession) {
         state.syncFromNative(active.text, active.cursorLine, active.cursorColumn, active.selection)
         bump()
