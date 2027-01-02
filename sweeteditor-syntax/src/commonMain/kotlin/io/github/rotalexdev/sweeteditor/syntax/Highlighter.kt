@@ -168,7 +168,8 @@ public class IncrementalHighlighter(
             state = result.endState
             i++
         }
-        lines = newLines
+        // Defensive copy: hosts may mutate the list they passed.
+        lines = newLines.toList()
         startStates = newStartStates
         endStates = newEndStates
         spansByLine = newSpans

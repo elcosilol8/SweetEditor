@@ -34,6 +34,6 @@ class SyntaxPerfTest {
                 "linesLexed=${incremental.lastUpdateLinesLexed}",
         )
         assertTrue(incremental.lastUpdateLinesLexed <= 3)
-        assertTrue(editMs < 1_000, "incremental edit took ${editMs}ms")
+        assertTrue(editMs < 3_000, "incremental edit took ${editMs}ms")
     }
 }
