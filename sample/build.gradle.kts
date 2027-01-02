@@ -44,11 +44,20 @@ compose.desktop {
 // Dependency resources are not guaranteed to land there, so copy them
 // explicitly; INCLUDE makes the copy a no-op overwrite when the
 // distribution already carries them.
-tasks.withType<Copy>()
+tasks
     .matching { it.name == "jsBrowserDistribution" || it.name == "wasmJsBrowserDistribution" }
     .configureEach {
-        duplicatesStrategy = DuplicatesStrategy.INCLUDE
-        from(rootProject.file("external/SweetEditor/prebuilt/wasm")) {
-            include("sweeteditor_c_abi.js", "sweeteditor_c_abi.wasm")
+        // doLast + explicit destination: adding a from() CopySpec to
+        // these tasks did not land the files in the distribution
+        // (verified in CI: dist had bundle + skiko, no core module).
+        doLast {
+            val target = if (name.startsWith("js")) "js" else "wasmJs"
+            copy {
+                duplicatesStrategy = DuplicatesStrategy.INCLUDE
+                from(rootProject.file("external/SweetEditor/prebuilt/wasm")) {
+                    include("sweeteditor_c_abi.js", "sweeteditor_c_abi.wasm")
+                }
+                into(layout.buildDirectory.dir("dist/$target/productionExecutable"))
+            }
         }
     }
