@@ -85,7 +85,7 @@ class ImeSoleEntryTest {
             assertEquals("abyz!", s.text)
             // Deletion as COMMIT_TEXT with empty text over the range.
             s.setCursor(0, 5)
-            apply(CoreImeCommand(kind = 6, deleteBefore = 1, selectionAfter = CoreImeSelection(0, 4, 4, 0)))
+            apply(cmd(3, 4, 5, "", caret = 4))
             assertEquals("abyz", s.text)
             s.imeEndSession(sessionId)
 
