@@ -18,7 +18,10 @@ kotlin {
         // (Modifier, Color, ColorScheme), so consumers need them to compile.
         commonMain { dependencies { api(project(":sweeteditor-core")); api(project(":sweeteditor-native")); api(libs.compose.ui); implementation(libs.compose.foundation); api(libs.compose.material3) } }
         commonTest { dependencies { implementation(kotlin("test")) } }
-        jvmTest { dependencies { implementation(libs.compose.desktop) } }
+        // currentOs (not the bare desktop-jvm artifact) so the Skiko
+        // runtime for the host OS is present: the capture test renders
+        // ImageComposeScene headless and needs libskiko loaded.
+        jvmTest { dependencies { implementation(compose.desktop.currentOs) } }
     }
 }
 
