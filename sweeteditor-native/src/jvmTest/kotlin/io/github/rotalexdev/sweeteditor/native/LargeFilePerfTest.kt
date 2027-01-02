@@ -39,7 +39,7 @@ class LargeFilePerfTest {
         val start = System.nanoTime()
         val result = block()
         val ms = (System.nanoTime() - start) / 1_000_000
-        println("PERF $name ms=$ms budgetMs=$budgetMs")
+        System.err.println("PERF $name ms=$ms budgetMs=$budgetMs")
         if (ms > budgetMs) failures += "$name took ${ms}ms, budget ${budgetMs}ms"
         return result
     }
@@ -82,7 +82,7 @@ class LargeFilePerfTest {
         } ?: error("warm-up session must be created when the native library is present")
 
         val text = document(LINES)
-        println("PERF document lines=$LINES chars=${text.length} needleMatches=${LINES / 100}")
+        System.err.println("PERF document lines=$LINES chars=${text.length} needleMatches=${LINES / 100}")
 
         // Apertura: create session over the full text + first frame.
         val session = phase("open+firstRender", OPEN_BUDGET_MS) {
