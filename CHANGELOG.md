@@ -1,5 +1,18 @@
 # Changelog
 ## Unreleased
+- Scrollbar: `EditorOptions.scrollbar` is a typed `ScrollbarConfig`
+  (thickness, min thumb, hit padding, ALWAYS/TRANSIENT/NEVER mode,
+  draggable thumb, track-tap mode, fade timings) forwarded whole to
+  the core; both scrollbar axes paint from the render model.
+  Breaking: replaces the `scrollbarVisible` boolean.
+- Tests: native session tests now exercise the previously untested
+  bound surface (gestures, keymap, text edits, linked editing, IME
+  text updates, guides, document highlights, single-line
+  decorations, cursor moves, selection, document bridge) against the
+  compiled core with observable-effect assertions.
+- Sample: `:sample-android` application module runs the shared
+  `SampleApp` on Android; CI assembles the debug APK and uploads it
+  as an artifact.
 - Options: every core option setter now has a host field on
   `EditorOptions` — `currentLineMode` (new `CurrentLineMode`),
   `showSplitLine`, `backspaceUnindent`, `scale`, `lineSpacingAddPx`,

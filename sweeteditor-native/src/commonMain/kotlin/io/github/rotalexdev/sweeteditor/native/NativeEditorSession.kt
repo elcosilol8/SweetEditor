@@ -824,7 +824,7 @@ public fun NativeEditorSession.applyOptions(options: EditorOptions) {
     setScale(options.scale)
     setLineSpacing(options.lineSpacingAddPx, options.lineSpacingMultiplier)
     setContentStartPadding(options.contentStartPaddingPx)
-    setScrollbarConfig(encodeScrollbarConfig(options.scrollbarVisible))
+    setScrollbarConfig(encodeScrollbarConfig(options.scrollbar))
 }
 
 /**

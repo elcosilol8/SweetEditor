@@ -8,6 +8,71 @@ public enum class WhitespaceMode { NONE, BOUNDARY, SELECTION, TRAILING, ALL }
 public enum class CurrentLineMode { BACKGROUND, BORDER, NONE }
 
 /**
+ * Scrollbar visibility; ordinals are the core's `ScrollbarMode` wire
+ * values. [TRANSIENT] shows the bars while scrolling/interacting and
+ * fades them out after [ScrollbarConfig.fadeDelayMs].
+ */
+public enum class ScrollbarMode { ALWAYS, TRANSIENT, NEVER }
+
+/**
+ * What tapping the scrollbar track does; ordinals are the core's
+ * `ScrollbarTrackTapMode` wire values. [JUMP] scrolls to the tapped
+ * position, [DISABLED] ignores track taps (thumb drag still follows
+ * [ScrollbarConfig.thumbDraggable]).
+ */
+public enum class ScrollbarTrackTapMode { JUMP, DISABLED }
+
+/**
+ * Full scrollbar geometry and behavior, mirroring the core's
+ * `ScrollbarConfig`; defaults are the core's own, so applying the
+ * default config to a fresh session changes nothing. One config drives
+ * both axes — the core resolves the vertical and horizontal
+ * track/thumb rectangles from it.
+ *
+ * The floors are the core's: it clamps thickness to at least 1 px,
+ * the minimum thumb to at least the thickness, and hit padding to at
+ * least 0. Values below them are rejected here instead of silently
+ * rendering a different bar than the one configured; fade timings are
+ * `u16` on the wire, so they must fit 0..65535.
+ */
+public data class ScrollbarConfig(
+    /** Track/thumb thickness in px (core default 12). */
+    public val thicknessPx: Float = 12f,
+    /** Minimum thumb length in px along its axis (core default 24). */
+    public val minThumbPx: Float = 24f,
+    /** Extra thumb hit-test padding in px, all sides (core default 0). */
+    public val thumbHitPaddingPx: Float = 0f,
+    /** Visibility mode (core default [ScrollbarMode.ALWAYS]). */
+    public val mode: ScrollbarMode = ScrollbarMode.ALWAYS,
+    /** Whether the thumb can be dragged (core default true). */
+    public val thumbDraggable: Boolean = true,
+    /** Track tap behavior (core default [ScrollbarTrackTapMode.JUMP]). */
+    public val trackTapMode: ScrollbarTrackTapMode = ScrollbarTrackTapMode.JUMP,
+    /** Delay before fade-out in [ScrollbarMode.TRANSIENT] (core default 700). */
+    public val fadeDelayMs: Int = 700,
+    /** Fade-in/out duration in [ScrollbarMode.TRANSIENT] (core default 300). */
+    public val fadeDurationMs: Int = 300,
+) {
+    init {
+        require(thicknessPx.isFinite() && thicknessPx >= 1f) {
+            "thicknessPx must be finite and >= 1, was $thicknessPx"
+        }
+        require(minThumbPx.isFinite() && minThumbPx >= thicknessPx) {
+            "minThumbPx must be finite and >= thicknessPx ($thicknessPx), was $minThumbPx"
+        }
+        require(thumbHitPaddingPx.isFinite() && thumbHitPaddingPx >= 0f) {
+            "thumbHitPaddingPx must be finite and >= 0, was $thumbHitPaddingPx"
+        }
+        require(fadeDelayMs in 0..UShort.MAX_VALUE.toInt()) {
+            "fadeDelayMs must fit u16 (0..65535), was $fadeDelayMs"
+        }
+        require(fadeDurationMs in 0..UShort.MAX_VALUE.toInt()) {
+            "fadeDurationMs must fit u16 (0..65535), was $fadeDurationMs"
+        }
+    }
+}
+
+/**
  * Public editor options (immutable; copy to change). Mirrors the MIT core
  * option surface behaviorally. Defaults live in [SweetEditorDefaults].
  *
@@ -34,7 +99,8 @@ public data class EditorOptions(
     public val renderLineBreaks: Boolean = false,
     public val indentGuides: Boolean = true,
     public val bracketMatching: Boolean = true,
-    public val scrollbarVisible: Boolean = true,
+    /** Scrollbar geometry/behavior for both axes; live setter. */
+    public val scrollbar: ScrollbarConfig = ScrollbarConfig(),
     public val touchSlop: Float = 10f,
     public val doubleTapTimeoutMs: Long = 300,
     public val longPressMs: Long = 500,

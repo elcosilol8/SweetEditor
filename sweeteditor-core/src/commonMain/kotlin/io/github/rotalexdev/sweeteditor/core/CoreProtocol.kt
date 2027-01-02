@@ -457,19 +457,24 @@ public fun encodeBatchDiffLineSpans(diff: EditorDiff, layer: SpanLayer): ByteArr
 }
 
 /**
- * Encodes a `ScrollbarConfig` payload with the core's documented
- * defaults, only switching visibility: mode 0=ALWAYS, 2=NEVER.
+ * Encodes a full `ScrollbarConfig` payload for
+ * `editor_set_scrollbar_config`, in the core codec's field order:
+ * `f32 thickness, f32 min_thumb, f32 thumb_hit_padding,
+ * enum_i32 mode, bool_u8 thumb_draggable, enum_i32 track_tap_mode,
+ * u16 fade_delay_ms, u16 fade_duration_ms` (25 bytes). Enum ordinals
+ * are the wire values; [ScrollbarConfig] already validated the
+ * numeric ranges, so encoding cannot overflow the `u16` timings.
  */
-public fun encodeScrollbarConfig(visible: Boolean): ByteArray {
+public fun encodeScrollbarConfig(config: ScrollbarConfig): ByteArray {
     val writer = CoreWriter()
-    writer.f32(12f) // thickness
-    writer.f32(24f) // min_thumb
-    writer.f32(0f) // thumb_hit_padding
-    writer.i32(if (visible) 0 else 2) // mode ALWAYS / NEVER
-    writer.u8(1) // thumb_draggable (bool_u8)
-    writer.i32(0) // track_tap_mode JUMP
-    writer.u16(700) // fade_delay_ms
-    writer.u16(300) // fade_duration_ms
+    writer.f32(config.thicknessPx)
+    writer.f32(config.minThumbPx)
+    writer.f32(config.thumbHitPaddingPx)
+    writer.i32(config.mode.ordinal)
+    writer.u8(if (config.thumbDraggable) 1 else 0)
+    writer.i32(config.trackTapMode.ordinal)
+    writer.u16(config.fadeDelayMs)
+    writer.u16(config.fadeDurationMs)
     return writer.toByteArray()
 }
 

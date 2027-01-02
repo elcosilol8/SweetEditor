@@ -17,6 +17,10 @@ class CoreProtocolTest {
             out.add((v ushr 16).toByte()); out.add((v ushr 24).toByte())
         }
         fun f32(v: Float): Bytes = i32(v.toRawBits())
+        fun u8(v: Int): Bytes = apply { out.add(v.toByte()) }
+        fun u16(v: Int): Bytes = apply {
+            out.add(v.toByte()); out.add((v ushr 8).toByte())
+        }
         fun bool(v: Boolean): Bytes = i32(if (v) 1 else 0)
         fun str(s: String): Bytes = apply {
             val utf8 = s.encodeToByteArray()
@@ -293,12 +297,37 @@ class CoreProtocolTest {
 
     @Test
     fun encodesScrollbarAndRenderColors() {
-        val scrollbar = encodeScrollbarConfig(visible = false)
-        // f32 thickness/min_thumb/padding, i32 mode NEVER=2, u8 draggable,
-        // i32 track tap, u16 fade delay/duration.
-        assertEquals(4 * 3 + 4 + 1 + 4 + 2 + 2, scrollbar.size)
-        assertEquals(2, scrollbar[12].toInt())
-        assertEquals(1, scrollbar[16].toInt())
+        // Default config = core defaults, byte for byte: f32
+        // thickness/min_thumb/padding, i32 mode, u8 draggable, i32
+        // track tap, u16 fade delay/duration (25 bytes).
+        assertContentEquals(
+            Bytes().f32(12f).f32(24f).f32(0f).i32(0).u8(1).i32(0)
+                .u16(700).u16(300).build(),
+            encodeScrollbarConfig(ScrollbarConfig()),
+        )
+        // Every field forwards: nothing falls back to a hardcoded
+        // default when the host configures the bar.
+        val custom = ScrollbarConfig(
+            thicknessPx = 20f,
+            minThumbPx = 48f,
+            thumbHitPaddingPx = 6f,
+            mode = ScrollbarMode.TRANSIENT,
+            thumbDraggable = false,
+            trackTapMode = ScrollbarTrackTapMode.DISABLED,
+            fadeDelayMs = 1500,
+            fadeDurationMs = 450,
+        )
+        assertContentEquals(
+            Bytes().f32(20f).f32(48f).f32(6f).i32(1).u8(0).i32(1)
+                .u16(1500).u16(450).build(),
+            encodeScrollbarConfig(custom),
+        )
+        assertEquals(25, encodeScrollbarConfig(custom).size)
+        // NEVER is mode ordinal 2 on the wire.
+        assertEquals(
+            2,
+            encodeScrollbarConfig(ScrollbarConfig(mode = ScrollbarMode.NEVER))[12].toInt(),
+        )
         // Diff slots default to translucent green/red (core defaults
         // are transparent); explicit values pass through in order.
         assertContentEquals(

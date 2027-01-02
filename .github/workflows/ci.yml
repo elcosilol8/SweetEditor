@@ -89,6 +89,19 @@ jobs:
           done
       - name: Compile Android (all modules)
         run: ./gradlew :sweeteditor-core:compileAndroidMain :sweeteditor-compose:compileAndroidMain :sweeteditor-native:compileAndroidMain :sample:compileAndroidMain --stacktrace
+      - name: Assemble Android sample APK
+        run: |
+          set -e
+          ./gradlew :sample-android:assembleDebug --stacktrace
+          APK=$(find sample-android/build/outputs/apk/debug -name "*.apk" | head -1)
+          echo "APK=$APK"; test -n "$APK"
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libsweeteditor_jni.so"
+          unzip -l "$APK" | grep -q "lib/x86_64/libsweeteditor_jni.so"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sweeteditor-sample-debug-apk
+          path: sample-android/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
   ios:
     name: iOS arm64 + simulator (macOS)
     runs-on: macos-latest

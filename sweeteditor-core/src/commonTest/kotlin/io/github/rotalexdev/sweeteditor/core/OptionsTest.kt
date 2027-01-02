@@ -2,6 +2,7 @@ package io.github.rotalexdev.sweeteditor.core
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -32,6 +33,55 @@ class OptionsTest {
         assertEquals(0, CurrentLineMode.BACKGROUND.ordinal)
         assertEquals(1, CurrentLineMode.BORDER.ordinal)
         assertEquals(2, CurrentLineMode.NONE.ordinal)
+    }
+
+    @Test
+    fun scrollbarDefaultsAreCoreDefaults() {
+        // editor_types.h ScrollbarConfig: 12 / 24 / 0 / ALWAYS / true /
+        // JUMP / 700 / 300. EditorOptions carries the whole config.
+        val scrollbar = EditorOptions().scrollbar
+        assertEquals(ScrollbarConfig(), scrollbar)
+        assertEquals(12f, scrollbar.thicknessPx)
+        assertEquals(24f, scrollbar.minThumbPx)
+        assertEquals(0f, scrollbar.thumbHitPaddingPx)
+        assertEquals(ScrollbarMode.ALWAYS, scrollbar.mode)
+        assertTrue(scrollbar.thumbDraggable)
+        assertEquals(ScrollbarTrackTapMode.JUMP, scrollbar.trackTapMode)
+        assertEquals(700, scrollbar.fadeDelayMs)
+        assertEquals(300, scrollbar.fadeDurationMs)
+    }
+
+    @Test
+    fun scrollbarEnumOrdinalsAreCoreWireValues() {
+        // ScrollbarMode: 0=ALWAYS 1=TRANSIENT 2=NEVER.
+        assertEquals(0, ScrollbarMode.ALWAYS.ordinal)
+        assertEquals(1, ScrollbarMode.TRANSIENT.ordinal)
+        assertEquals(2, ScrollbarMode.NEVER.ordinal)
+        // ScrollbarTrackTapMode: 0=JUMP 1=DISABLED.
+        assertEquals(0, ScrollbarTrackTapMode.JUMP.ordinal)
+        assertEquals(1, ScrollbarTrackTapMode.DISABLED.ordinal)
+    }
+
+    @Test
+    fun scrollbarConfigRejectsBelowCoreFloors() {
+        // The core clamps thickness >= 1, min_thumb >= thickness,
+        // padding >= 0; the typed config rejects instead of silently
+        // rendering a different bar. Fade timings are u16 on the wire.
+        assertFailsWith<IllegalArgumentException> { ScrollbarConfig(thicknessPx = 0.5f) }
+        assertFailsWith<IllegalArgumentException> { ScrollbarConfig(thicknessPx = Float.NaN) }
+        assertFailsWith<IllegalArgumentException> {
+            ScrollbarConfig(thicknessPx = 20f, minThumbPx = 10f)
+        }
+        assertFailsWith<IllegalArgumentException> { ScrollbarConfig(thumbHitPaddingPx = -1f) }
+        assertFailsWith<IllegalArgumentException> { ScrollbarConfig(fadeDelayMs = -1) }
+        assertFailsWith<IllegalArgumentException> { ScrollbarConfig(fadeDurationMs = 65_536) }
+        // Boundary values are accepted.
+        ScrollbarConfig(
+            thicknessPx = 1f,
+            minThumbPx = 1f,
+            fadeDelayMs = 0,
+            fadeDurationMs = 65_535,
+        )
     }
 
     @Test

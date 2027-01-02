@@ -15,4 +15,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "SweetEditor"
-include(":sweeteditor-core", ":sweeteditor-compose", ":sweeteditor-native", ":sample")
+include(":sweeteditor-core", ":sweeteditor-compose", ":sweeteditor-native", ":sample", ":sample-android")

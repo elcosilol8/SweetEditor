@@ -10,6 +10,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import io.github.rotalexdev.sweeteditor.core.CoreRenderModel
+import io.github.rotalexdev.sweeteditor.core.CoreScrollbar
 import io.github.rotalexdev.sweeteditor.native.NativeTextMeasurer
 
 /**
@@ -137,12 +138,39 @@ internal fun DrawScope.drawCoreRenderModel(
             strokeWidth = 2f,
         )
     }
-    val bar = model.verticalScrollbar
-    if (bar.visible && bar.alpha > 0f) {
-        drawRect(
-            theme.gutter.copy(alpha = bar.alpha * 0.6f),
-            topLeft = Offset(bar.thumbX, bar.thumbY),
-            size = Size(bar.thumbWidth, bar.thumbHeight),
-        )
-    }
+    drawScrollbar(model.verticalScrollbar, theme.gutter)
+    drawScrollbar(model.horizontalScrollbar, theme.gutter)
+}
+
+/** Track/thumb alphas for one bar; null paint means draw nothing. */
+internal data class ScrollbarPaint(val trackAlpha: Float, val thumbAlpha: Float)
+
+/**
+ * Paint decision for one scrollbar axis: faint track, stronger thumb,
+ * both scaled by the model's alpha (the TRANSIENT fade), thumb
+ * strongest while dragged. A hidden or fully faded bar paints nothing;
+ * geometry stays the core's, this only resolves opacity.
+ */
+internal fun scrollbarPaint(bar: CoreScrollbar): ScrollbarPaint? {
+    if (!bar.visible || !(bar.alpha > 0f)) return null
+    val alpha = bar.alpha.coerceIn(0f, 1f)
+    return ScrollbarPaint(
+        trackAlpha = alpha * 0.18f,
+        thumbAlpha = alpha * if (bar.thumbActive) 0.9f else 0.6f,
+    )
+}
+
+/** Paints one scrollbar axis exactly where the core resolved it. */
+internal fun DrawScope.drawScrollbar(bar: CoreScrollbar, color: Color) {
+    val paint = scrollbarPaint(bar) ?: return
+    drawRect(
+        color.copy(alpha = paint.trackAlpha),
+        topLeft = Offset(bar.trackX, bar.trackY),
+        size = Size(bar.trackWidth, bar.trackHeight),
+    )
+    drawRect(
+        color.copy(alpha = paint.thumbAlpha),
+        topLeft = Offset(bar.thumbX, bar.thumbY),
+        size = Size(bar.thumbWidth, bar.thumbHeight),
+    )
 }

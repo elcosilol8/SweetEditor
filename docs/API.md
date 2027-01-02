@@ -140,7 +140,11 @@ Hosts driving a session directly use `search(...)`,
 `insertSpaces`, `autoIndent`, `foldArrowMode` (`FoldArrowMode`),
 `gutterVisible`, `gutterSticky`, `lineNumbers`, `renderWhitespace`
 (`WhitespaceMode`), `renderLineBreaks`, `indentGuides`,
-`bracketMatching`, `scrollbarVisible`, `touchSlop`,
+`bracketMatching`, `scrollbar` (`ScrollbarConfig`: `thicknessPx`,
+`minThumbPx`, `thumbHitPaddingPx`, `mode` (`ScrollbarMode`:
+ALWAYS/TRANSIENT/NEVER), `thumbDraggable`, `trackTapMode`
+(`ScrollbarTrackTapMode`: JUMP/DISABLED), `fadeDelayMs`,
+`fadeDurationMs`; defaults are the core's), `touchSlop`,
 `doubleTapTimeoutMs`, `longPressMs`, `maxUndoStackSize`,
 `keyChordTimeoutMs`, `currentLineMode` (`CurrentLineMode`:
 BACKGROUND/BORDER/NONE), `showSplitLine`, `backspaceUnindent`,
@@ -153,7 +157,7 @@ The view applies options to the core session (`applyOptions`):
 wrap mode, tab size, fold-arrow mode, whitespace rendering, line
 breaks, gutter sticky/visible, auto-indent, insert-spaces,
 current-line mode, split line, backspace-unindent, scale, line
-spacing, content-start padding and scrollbar visibility are live
+spacing, content-start padding and the full scrollbar config are live
 setters, on every target. Create-time fields (`touchSlop`,
 `doubleTapTimeoutMs`, `longPressMs`, `flingFriction`,
 `flingMinVelocity`, `flingMaxVelocity`, `maxUndoStackSize`,
@@ -264,5 +268,7 @@ iOS, Emscripten-compiled C ABI module on JS/Wasm
 (docs/NATIVE_LINKING.md). The `sample` module's `SampleApp` composable
 demonstrates decorations, a custom completion provider, snapshot
 search, light/dark theme and read-only toggling. It runs on desktop
-JVM with `./gradlew :sample:run`; other targets compile-verify the
-same composable (no Android launcher module yet).
+JVM with `./gradlew :sample:run` and on Android through the
+`:sample-android` application module
+(`./gradlew :sample-android:assembleDebug`); other targets
+compile-verify the same composable.
