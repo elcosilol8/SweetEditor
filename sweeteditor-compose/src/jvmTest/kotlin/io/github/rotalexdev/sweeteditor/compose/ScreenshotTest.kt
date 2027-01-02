@@ -1,43 +1,117 @@
 package io.github.rotalexdev.sweeteditor.compose
 
-import io.github.rotalexdev.sweeteditor.core.BasicSyntaxProvider
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.unit.Density
+import io.github.rotalexdev.sweeteditor.core.Diagnostic
+import io.github.rotalexdev.sweeteditor.core.DiagnosticSeverity
+import io.github.rotalexdev.sweeteditor.core.EditorDecorations
 import io.github.rotalexdev.sweeteditor.core.EditorDocument
-import java.awt.Color
-import java.awt.Font
-import java.awt.image.BufferedImage
+import io.github.rotalexdev.sweeteditor.core.InlayHint
+import io.github.rotalexdev.sweeteditor.core.SweetEditorState
 import java.io.File
-import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertTrue
+import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.Image
 
 /**
- * Headless paint of the document snapshot + syntax decoration spans
- * (Skiko native runtime is not available in CI test JVMs; the Compose
- * scene itself is compile-verified on every target, and real rendering
- * is the compiled core's render model). Verifies lines/spans paint to
- * a non-blank PNG.
+ * Real offscreen capture of [SweetEditorView] through Compose Desktop's
+ * [ImageComposeScene] (Skiko software rendering, headless-safe).
+ *
+ * This replaces the old AWT paint of the document snapshot, which proved
+ * nothing about the composable. The capture renders the actual editor:
+ * the view preloads the compiled core, creates its native session and
+ * paints the core render model. Assertions are structural (size,
+ * dominant background, bright text pixels, color variety) rather than a
+ * byte-exact golden, because font rasterization differs across CI
+ * hosts; the PNG is written to `build/captures/` and uploaded as a CI
+ * artifact for visual inspection.
  */
 class ScreenshotTest {
     @Test
-    fun editorSnapshotPaintsToPng() {
-        val document = EditorDocument("fun main() {\n    println(\"hi\")\n}", "kotlin")
-        val spansByLine = BasicSyntaxProvider.spans(document).groupBy { it.line }
-        val image = BufferedImage(800, 400, BufferedImage.TYPE_INT_RGB)
-        val g = image.createGraphics()
-        g.color = Color(0x0A, 0x11, 0x28)
-        g.fillRect(0, 0, 800, 400)
-        g.font = Font(Font.MONOSPACED, Font.PLAIN, 16)
-        document.lines.forEachIndexed { row, line ->
-            g.color = Color(0xF8, 0xF9, 0xFA)
-            g.drawString(line, 64, 32 + row * 24)
-            for (span in spansByLine[row].orEmpty()) {
-                g.color = Color(0xFF, 0xC3, 0x00)
-                g.drawString(line.substring(span.start, span.end), 64 + span.start * 10, 32 + row * 24)
+    fun editorCapturesToPng() {
+        val state = SweetEditorState(
+            EditorDocument(
+                """
+                package demo
+
+                // capture test: syntax, diagnostics and inlay hints
+                fun greet(name: String): String {
+                    val message = "Hello, " + name
+                    println(message)
+                    return message
+                }
+                """.trimIndent(),
+                "kotlin",
+            ),
+        ).apply {
+            decorations = EditorDecorations(
+                diagnostics = listOf(
+                    Diagnostic(
+                        line = 4,
+                        start = 18,
+                        end = 34,
+                        severity = DiagnosticSeverity.WARNING,
+                        message = "Prefer a string template",
+                        source = "capture",
+                    ),
+                ),
+                inlayHints = listOf(InlayHint(line = 3, col = 24, text = ": String")),
+            )
+        }
+        val width = 900
+        val height = 520
+        val scene = ImageComposeScene(width, height, Density(1f)) {
+            MaterialTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    SweetEditorView(
+                        state = state,
+                        modifier = Modifier.fillMaxSize(),
+                        editable = true,
+                    )
+                }
             }
         }
-        g.dispose()
-        val file = File("build/screenshot-editor.png").apply { parentFile.mkdirs() }
-        assertTrue(ImageIO.write(image, "png", file))
-        assertTrue(file.length() > 1_000, "screenshot PNG too small: ${file.length()}")
+        try {
+            // First render composes and starts the preload effect; give
+            // the effect + native session a chance to land, then render
+            // the settled frame that gets captured.
+            scene.render()
+            Thread.sleep(300)
+            val bitmap = scene.render()
+            assertTrue(bitmap.width == width && bitmap.height == height)
+
+            val pixels = IntArray(width * height)
+            bitmap.readPixels(pixels, 0, 0, width, height, 0, width)
+            val background = pixels.groupingBy { it }.eachCount().maxByOrNull { it.value }
+            val distinctColors = pixels.toHashSet().size
+            val brightPixels = pixels.count { pixel ->
+                val r = (pixel shr 16) and 0xFF
+                val g = (pixel shr 8) and 0xFF
+                val b = pixel and 0xFF
+                r + g + b > 420
+            }
+            assertTrue(
+                background != null && background.value > pixels.size / 3,
+                "capture has no dominant background: $background of ${pixels.size}",
+            )
+            assertTrue(distinctColors > 24, "capture looks blank/flat: $distinctColors colors")
+            assertTrue(brightPixels > 200, "capture has no visible text pixels: $brightPixels")
+
+            val png = Image.makeFromBitmap(bitmap.asSkiaBitmap())
+                .encodeToData(EncodedImageFormat.PNG)
+                ?.bytes
+            assertTrue(png != null && png.size > 4_000, "capture PNG too small: ${png?.size}")
+            val file = File("build/captures/editor-capture.png").apply { parentFile.mkdirs() }
+            file.writeBytes(png)
+            println("capture: ${file.absolutePath} ${png.size} bytes, $distinctColors colors")
+        } finally {
+            scene.close()
+        }
     }
 }

@@ -23,6 +23,20 @@ jobs:
           test -f LICENSE && test -f NOTICE
       - name: JVM tests (all modules)
         run: ./gradlew :sweeteditor-core:jvmTest :sweeteditor-compose:jvmTest :sweeteditor-native:jvmTest :sample:compileKotlinJvm --stacktrace
+      # Real offscreen capture of SweetEditorView (ImageComposeScene in
+      # ScreenshotTest, part of compose jvmTest above): upload the PNG
+      # so the rendered editor can be inspected visually, not only by
+      # the structural pixel assertions in the test.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sweeteditor-capture
+          path: sweeteditor-compose/build/captures/*.png
+          if-no-files-found: error
+      # Sample entry points on every target: webMain ComposeViewport
+      # must compile for JS and Wasm (browser distributions are built
+      # by hand; CI compile-verifies the executable entry points).
+      - name: Sample web entry points (JS + Wasm compile)
+        run: ./gradlew :sample:compileKotlinJs :sample:compileKotlinWasmJs --stacktrace
       # The desktop sample is runnable (`./gradlew :sample:run`, Compose
       # Desktop application DSL in sample/build.gradle.kts). CI cannot
       # open the window headless, so prove the entry point instead:
@@ -245,6 +259,7 @@ jobs:
           :sweeteditor-core:compileKotlinIosArm64 :sweeteditor-core:compileKotlinIosSimulatorArm64
           :sweeteditor-compose:compileKotlinIosArm64 :sweeteditor-compose:compileKotlinIosSimulatorArm64
           :sweeteditor-native:compileKotlinIosArm64 :sweeteditor-native:compileKotlinIosSimulatorArm64
+          :sample:compileKotlinIosArm64 :sample:compileKotlinIosSimulatorArm64
           --stacktrace
       - name: iOS simulator tests (all modules)
         run: ./gradlew :sweeteditor-core:iosSimulatorArm64Test :sweeteditor-compose:iosSimulatorArm64Test :sweeteditor-native:iosSimulatorArm64Test --stacktrace

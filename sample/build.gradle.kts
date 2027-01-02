@@ -5,8 +5,11 @@ kotlin {
     android { namespace = "io.github.rotalexdev.sweeteditor.sample"; compileSdk = 37; minSdk = 24 }
     iosArm64()
     iosSimulatorArm64()
-    js(IR) { browser(); nodejs() }
-    wasmJs { browser(); nodejs() }
+    // Web sample executables: entry point in webMain (ComposeViewport),
+    // host page in jsMain/wasmJsMain resources. Build with
+    // :sample:jsBrowserDistribution / :sample:wasmJsBrowserDistribution.
+    js(IR) { browser(); nodejs(); binaries.executable() }
+    wasmJs { browser(); nodejs(); binaries.executable() }
     sourceSets {
         commonMain { dependencies {
             implementation(project(":sweeteditor-compose"))

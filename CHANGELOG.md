@@ -1,5 +1,15 @@
 # Changelog
 ## Unreleased
+- Capture test + sample on every target + migration guide: the
+  screenshot test now renders the real `SweetEditorView` offscreen
+  (`ImageComposeScene`, structural pixel assertions, PNG uploaded as
+  the `sweeteditor-capture` CI artifact) instead of painting the
+  document snapshot with AWT. The sample gained iOS
+  (`MainViewController()`) and web (`ComposeViewport` in webMain,
+  JS/Wasm browser executables with host pages) entry points, so every
+  target has one; CI compile-verifies them all. docs/MIGRATION.md is
+  now a full lumkit migration guide (concept mapping, steps,
+  differences), naming lumkit nominatively only.
 - Far goto host workaround: `gotoPositionFast` / `scrollToLineFast`
   (native) route far jumps through estimated pixel scroll +
   `setCursor` instead of the core's exact goto, which lays out

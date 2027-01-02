@@ -115,11 +115,14 @@ private val lightTheme = SweetEditorTheme(
  * render through its render model; `state.options` is applied too.
  * Ctrl/Cmd+F opens the core-backed find/replace bar.
  *
- * Entry points: desktop JVM has a real `main` in jvmMain
- * (`./gradlew :sample:run` opens this composable in a window). The
- * other targets (Android/iOS/JS/Wasm) only compile-verify this
- * composable; there is no Activity or web entry point yet, because
- * the Android target is a KMP library, not an application module.
+ * Entry points on every target: desktop JVM `main` in jvmMain
+ * (`./gradlew :sample:run`), Android `MainActivity` in the separate
+ * `:sample-android` application module, iOS `MainViewController()` in
+ * iosMain for a host app to present, and web `main` in webMain
+ * (`ComposeViewport`, shared by JS and Wasm; build
+ * `:sample:jsBrowserDistribution` / `:sample:wasmJsBrowserDistribution`
+ * and serve over HTTP). CI compile-verifies all of them and assembles
+ * the Android APKs.
  * The chrome uses Foundation primitives even though Material 3 is a
  * sample dependency; swapping in Material 3 components is pending.
  */

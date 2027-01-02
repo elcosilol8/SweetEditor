@@ -58,6 +58,19 @@ docs are generated in CI and uploaded as an artifact. Browser tests
 Node for core/native, and compose/Wasm is compile-verified (main+test)
 because Skiko cannot load in Node. No Maven publication yet.
 
+## Sample
+
+One shared sample composable (`:sample`) with an entry point per target:
+desktop `./gradlew :sample:run`, Android APKs from `:sample-android`
+(debug + minified release, per-ABI splits), iOS `MainViewController()`
+for a host app to present, and web (JS/Wasm) via
+`:sample:jsBrowserDistribution` / `:sample:wasmJsBrowserDistribution`
+served over HTTP. CI compile-verifies every entry point, assembles the
+Android APKs, and uploads a real offscreen capture of the editor
+(`sweeteditor-capture` artifact) rendered by the capture test.
+
+Migrating from the lumkit wrapper: docs/MIGRATION.md.
+
 ## License
 Wrapper code: Apache-2.0 (see LICENSE). Native core: MIT, attribution in NOTICE.
 No code from any other Compose wrapper is used; behavior is implemented from
