@@ -1,5 +1,20 @@
 # Changelog
 ## Unreleased
+- Real syntax highlighting module `:sweeteditor-syntax`: incremental
+  line lexers (pure Kotlin, all targets) for Kotlin, Java, C, C++,
+  XML, HTML, JSON, CSS and Markdown; `syntaxHighlighter { ... }` DSL,
+  `SyntaxTheme.Dark`/`Light` presets + theme DSL, spans fed to the
+  compiled core through the view. `TokenKind` gained FUNCTION,
+  PROPERTY, ANNOTATION, OPERATOR, PUNCTUATION, TAG, ATTRIBUTE,
+  CONSTANT and PREPROCESSOR (appended; existing ordinals/style ids
+  unchanged); `SweetEditorTheme` colors every kind and
+  `fromColorScheme` maps Material 3 roles. Golden tests per language,
+  incremental-correctness tests (one-line edit in 10k lines re-lexes
+  <=3 lines, output equals from-scratch) and a 100k-line perf
+  tripwire. Sample uses the module with a language selector
+  (Kotlin/XML/JSON/Markdown/CSS/C++). Library research and declared
+  limits (no embedded-language lexing in HTML script/style or
+  Markdown fences): docs/SYNTAX.md.
 - Large-file perf, more phases: `LargeFilePerfTest` now also gates
   near goto exact vs fast at short distance (20 hops of 25 lines each;
   fast must stay on the exact path), whole-file decorations (100k

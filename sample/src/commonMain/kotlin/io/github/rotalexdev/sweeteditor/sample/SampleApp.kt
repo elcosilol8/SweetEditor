@@ -39,6 +39,8 @@ import io.github.rotalexdev.sweeteditor.core.GhostText
 import io.github.rotalexdev.sweeteditor.core.GutterIcon
 import io.github.rotalexdev.sweeteditor.core.InlayHint
 import io.github.rotalexdev.sweeteditor.core.SweetEditorState
+import io.github.rotalexdev.sweeteditor.syntax.SyntaxLanguage
+import io.github.rotalexdev.sweeteditor.syntax.syntaxHighlighter
 
 private val sampleCode = """
     package demo
@@ -89,6 +91,52 @@ private object SampleCompletionProvider : CompletionProvider {
     }
 }
 
+private val sampleDocuments: Map<SyntaxLanguage, String> = mapOf(
+    SyntaxLanguage.KOTLIN to sampleCode,
+    SyntaxLanguage.XML to """
+        <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+            <!-- greeting -->
+            <TextView android:id="@+id/title" android:text="Hello &amp; welcome" />
+        </LinearLayout>
+    """.trimIndent(),
+    SyntaxLanguage.JSON to """
+        {
+          "name": "sweeteditor",
+          "version": 1,
+          "languages": ["kotlin", "xml", "json"],
+          "incremental": true,
+          "limit": null
+        }
+    """.trimIndent(),
+    SyntaxLanguage.MARKDOWN to """
+        # SweetEditor
+
+        Real **syntax highlighting** with `incremental` lexers and a
+        [link](https://github.com/elcosilol8/SweetEditor).
+
+        - Kotlin, Java, C, C++
+        - XML, HTML, JSON, CSS, Markdown
+
+        ```kotlin
+        val highlighter = syntaxHighlighter { language(SyntaxLanguage.KOTLIN) }
+        ```
+    """.trimIndent(),
+    SyntaxLanguage.CSS to """
+        /* card */
+        .card { color: #0a1128; margin: 1.5rem; background: var(--surface); }
+        @media (min-width: 600px) { .card { padding: 24px; } }
+    """.trimIndent(),
+    SyntaxLanguage.CPP to """
+        #include <vector>
+        // core session
+        std::vector<int> values;
+        auto text = R"(raw "quoted" text)";
+        auto ptr = nullptr;
+    """.trimIndent(),
+)
+
 private val darkTheme = SweetEditorTheme()
 
 private val lightTheme = SweetEditorTheme(
@@ -102,6 +150,15 @@ private val lightTheme = SweetEditorTheme(
     gutter = Color(0xFF5B6770),
     selection = Color(0x334CC9F0),
     cursor = Color(0xFF9A6B00),
+    function = Color(0xFF1D4ED8),
+    property = Color(0xFF0369A1),
+    annotation = Color(0xFF9A6B00),
+    operator = Color(0xFF0E7490),
+    punctuation = Color(0xFF5B6770),
+    tag = Color(0xFFBE123C),
+    attribute = Color(0xFF9A6B00),
+    constant = Color(0xFFC2410C),
+    preprocessor = Color(0xFF7C3AED),
 )
 
 /**
@@ -128,9 +185,17 @@ private val lightTheme = SweetEditorTheme(
  */
 @Composable
 public fun SampleApp(modifier: Modifier = Modifier) {
-    val state = remember {
-        SweetEditorState(EditorDocument(sampleCode, "kotlin")).apply {
-            decorations = EditorDecorations(
+    var language by remember { mutableStateOf(SyntaxLanguage.KOTLIN) }
+    // Real highlighting from :sweeteditor-syntax (incremental lexers,
+    // spans fed to the compiled core by the view).
+    val syntaxProvider = remember {
+        syntaxHighlighter { language(SyntaxLanguage.KOTLIN) }.provider()
+    }
+    val state = remember(language) {
+        SweetEditorState(
+            EditorDocument(sampleDocuments.getValue(language), language.id),
+        ).apply {
+            if (language == SyntaxLanguage.KOTLIN) decorations = EditorDecorations(
                 diagnostics = listOf(
                     Diagnostic(
                         line = 4,
@@ -215,8 +280,25 @@ public fun SampleApp(modifier: Modifier = Modifier) {
                 style = labelStyle,
             )
         }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (candidate in sampleDocuments.keys) {
+                BasicText(
+                    text = candidate.id,
+                    style = chipStyle,
+                    modifier = Modifier
+                        .background(if (candidate == language) theme.keyword else theme.selection)
+                        .clickable { language = candidate }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+        }
         SweetEditorView(
             state = state,
+            syntaxProvider = syntaxProvider,
             modifier = Modifier.fillMaxWidth().weight(1f),
             theme = theme,
             editable = editable,

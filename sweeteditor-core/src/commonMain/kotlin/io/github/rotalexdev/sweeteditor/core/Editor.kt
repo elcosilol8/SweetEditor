@@ -17,7 +17,12 @@ public data class EditorDocument(val text: String, val languageId: String? = nul
  * kind to a registered style id when encoding spans for the core, so
  * kinds never cross the wire as ordinals.
  */
-public enum class TokenKind { KEYWORD, STRING, NUMBER, COMMENT, TYPE, PLAIN }
+public enum class TokenKind {
+    KEYWORD, STRING, NUMBER, COMMENT, TYPE, PLAIN,
+    // Appended after PLAIN so existing style-id ordinals never shift.
+    FUNCTION, PROPERTY, ANNOTATION, OPERATOR, PUNCTUATION,
+    TAG, ATTRIBUTE, CONSTANT, PREPROCESSOR,
+}
 
 /** One syntax span on one line, fed to the compiled core as a decoration. */
 public data class SyntaxSpan(val line: Int, val start: Int, val end: Int, val kind: TokenKind)

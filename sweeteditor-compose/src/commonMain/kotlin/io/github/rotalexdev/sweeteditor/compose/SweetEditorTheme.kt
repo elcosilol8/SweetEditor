@@ -26,6 +26,11 @@ public data class SweetEditorTheme(
     val number: Color = Color(0xFF4CC9F0), val comment: Color = Color(0xFF9AA5B1),
     val type: Color = Color(0xFF4CC9F0), val gutter: Color = Color(0xFF9AA5B1),
     val selection: Color = Color(0x664CC9F0), val cursor: Color = Color(0xFFFFC300),
+    val function: Color = Color(0xFF82AAFF), val property: Color = Color(0xFFADD7FF),
+    val annotation: Color = Color(0xFFFFCB6B), val operator: Color = Color(0xFF89DDFF),
+    val punctuation: Color = Color(0xFF9AA5B1), val tag: Color = Color(0xFFFF7A93),
+    val attribute: Color = Color(0xFFFFCB6B), val constant: Color = Color(0xFFF78C6C),
+    val preprocessor: Color = Color(0xFFC792EA),
 ) {
     /** Color registered with the core for syntax spans of [kind]. */
     public fun color(kind: TokenKind): Color = when (kind) {
@@ -35,6 +40,15 @@ public data class SweetEditorTheme(
         TokenKind.COMMENT -> comment
         TokenKind.TYPE -> type
         TokenKind.PLAIN -> foreground
+        TokenKind.FUNCTION -> function
+        TokenKind.PROPERTY -> property
+        TokenKind.ANNOTATION -> annotation
+        TokenKind.OPERATOR -> operator
+        TokenKind.PUNCTUATION -> punctuation
+        TokenKind.TAG -> tag
+        TokenKind.ATTRIBUTE -> attribute
+        TokenKind.CONSTANT -> constant
+        TokenKind.PREPROCESSOR -> preprocessor
     }
 
     public companion object {
@@ -69,6 +83,15 @@ public data class SweetEditorTheme(
                 gutter = colorScheme.onSurfaceVariant,
                 selection = colorScheme.primary.copy(alpha = 0.30f),
                 cursor = colorScheme.primary,
+                function = colorScheme.onPrimaryContainer,
+                property = colorScheme.onSecondaryContainer,
+                annotation = colorScheme.onTertiaryContainer,
+                operator = colorScheme.secondary,
+                punctuation = colorScheme.onSurfaceVariant,
+                tag = colorScheme.primary,
+                attribute = colorScheme.onTertiaryContainer,
+                constant = colorScheme.error,
+                preprocessor = colorScheme.tertiary,
             )
     }
 }

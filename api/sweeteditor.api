@@ -51,3 +51,6 @@ native: NativeLoadResult, SweetEditorNative, NativeDocumentBridge,
   (scroll/gesture/IME/fold/line-ops/linked/queries),
   FAR_GOTO_THRESHOLD_LINES, estimatedScrollYForLine, isFarGoto,
   gotoPositionFast, scrollToLineFast (FarGoto.kt)
+syntax: SyntaxLanguage, SyntaxTheme, SyntaxThemeBuilder, syntaxTheme,
+  SyntaxHighlighter, SyntaxHighlighterBuilder, syntaxHighlighter,
+  IncrementalHighlighter

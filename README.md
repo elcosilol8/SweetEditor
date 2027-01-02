@@ -19,7 +19,10 @@ decorations / completion / search mirror of the core session.
 Syntax/fold inputs are host-configurable decoration providers
 (`SweetEditorView(syntaxProvider = ..., foldProvider = ...)`),
 defaulting to the built-in `BasicSyntaxProvider`/`BraceFoldProvider`;
-null disables an input. The editor theme derives from the surrounding
+null disables an input. Real highlighting lives in
+`:sweeteditor-syntax` (incremental lexers for Kotlin, Java, C, C++,
+XML, HTML, JSON, CSS, Markdown; `syntaxHighlighter { ... }` DSL;
+docs/SYNTAX.md) and is what the sample uses. The editor theme derives from the surrounding
 Material 3 theme by default (`SweetEditorTheme.fromColorScheme(...)`
 / `sweetEditorThemeFromMaterialTheme()`), and an explicit
 `SweetEditorTheme` pins a palette instead. Soft-keyboard IME on all
@@ -30,7 +33,7 @@ docs/API.md.
 
 ## Targets and limits
 
-All modules (`sweeteditor-core`, `sweeteditor-compose`, `sweeteditor-native`)
+All modules (`sweeteditor-core`, `sweeteditor-compose`, `sweeteditor-native`, `sweeteditor-syntax`)
 declare the full KMP target set: Android, JVM desktop, iOS arm64, iOS
 simulator arm64, JS (browser + Node) and Wasm/JS (browser + Node). CI runs
 JVM, JS/Node and Wasm/Node tests plus Android compilation on Ubuntu, and iOS

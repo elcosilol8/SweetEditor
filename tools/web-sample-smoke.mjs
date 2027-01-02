@@ -177,7 +177,10 @@ try {
       return;
     }
     if (message.method === "Runtime.consoleAPICalled" && message.params.type === "error") {
-      consoleErrors.push(message.params.args.map((a) => a.value ?? a.description ?? "").join(" "));
+      const text = message.params.args.map((a) => a.value ?? a.description ?? "").join(" ");
+      // The native core logs [PERF] timings to stderr, which Emscripten
+      // forwards to console.error; those are timings, not errors.
+      if (!text.startsWith("[PERF]")) consoleErrors.push(text);
     }
     if (message.method === "Runtime.exceptionThrown") {
       consoleErrors.push(message.params.exceptionDetails?.exception?.description ?? "uncaught exception");
@@ -224,7 +227,14 @@ try {
   let canvas = null;
   for (let attempt = 0; attempt < 150; attempt++) {
     canvas = await evaluate(`(() => {
-      const canvases = [...document.querySelectorAll('canvas')];
+      const canvases = [];
+      const walk = (root) => {
+        for (const el of root.querySelectorAll('*')) {
+          if (el.tagName === 'CANVAS') canvases.push(el);
+          if (el.shadowRoot) walk(el.shadowRoot);
+        }
+      };
+      walk(document);
       const biggest = canvases.sort((a, b) =>
         b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
       return biggest ? { count: canvases.length, width: biggest.clientWidth, height: biggest.clientHeight } : null;
