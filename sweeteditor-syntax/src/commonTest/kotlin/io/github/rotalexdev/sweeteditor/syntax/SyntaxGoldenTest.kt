@@ -220,7 +220,7 @@ class SyntaxGoldenTest {
     fun shellGolden() {
         val spans = golden(
             SyntaxLanguage.SHELL,
-            "#!/bin/bash\nname=\"world\"\nif [ -n \"$name\" ]; then echo \"hello ${'$'}{name}\"; fi # done",
+            "#!/bin/bash\nname=\"world\"\nif [ -n \"\$name\" ]; then echo \"hello ${'$'}{name}\"; fi # done",
         )
         assertTrue(TokenKind.COMMENT to "#!/bin/bash" in spans, spans.toString())
         assertTrue(TokenKind.KEYWORD to "if" in spans, spans.toString())
