@@ -25,3 +25,19 @@ extensions.configure<org.gradle.api.publish.PublishingExtension> {
         }
     }
 }
+
+// Dokka: API reference generated from KDoc in CI (artifact uploaded
+// there). Source links point at the CI-account repo until the owner
+// moves the project; reportUndocumented keeps missing KDoc visible
+// in the CI log without failing the build on day one.
+dokka {
+    moduleName.set("SweetEditor Core")
+    dokkaSourceSets.configureEach {
+        reportUndocumented.set(true)
+        sourceLink {
+            localDirectory.set(file("src"))
+            remoteUrl("https://github.com/elcosilol8/SweetEditor/tree/main/sweeteditor-core/src")
+            remoteLineSuffix.set("#L")
+        }
+    }
+}

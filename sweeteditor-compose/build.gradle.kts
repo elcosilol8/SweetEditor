@@ -2,7 +2,12 @@ plugins { alias(libs.plugins.dokka); alias(libs.plugins.kotlin.multiplatform); a
 kotlin {
     explicitApi()
     jvm()
-    android { namespace = "io.github.rotalexdev.sweeteditor.compose"; compileSdk = 37; minSdk = 24 }
+    android {
+        namespace = "io.github.rotalexdev.sweeteditor.compose"
+        compileSdk = 37
+        minSdk = 24
+        consumerProguardFiles("consumer-rules.pro")
+    }
     iosArm64()
     iosSimulatorArm64()
     js(IR) { browser(); nodejs() }
@@ -25,6 +30,22 @@ extensions.configure<org.gradle.api.publish.PublishingExtension> {
             licenses { license { name.set("Apache-2.0"); url.set("https://www.apache.org/licenses/LICENSE-2.0") } }
             developers { developer { id.set("rotalexdev"); name.set("rotalexdev") } }
             scm { url.set("https://github.com/elcosilol8/SweetEditor") }
+        }
+    }
+}
+
+// Dokka: API reference generated from KDoc in CI (artifact uploaded
+// there). Source links point at the CI-account repo until the owner
+// moves the project; reportUndocumented keeps missing KDoc visible
+// in the CI log without failing the build on day one.
+dokka {
+    moduleName.set("SweetEditor Compose")
+    dokkaSourceSets.configureEach {
+        reportUndocumented.set(true)
+        sourceLink {
+            localDirectory.set(file("src"))
+            remoteUrl("https://github.com/elcosilol8/SweetEditor/tree/main/sweeteditor-compose/src")
+            remoteLineSuffix.set("#L")
         }
     }
 }

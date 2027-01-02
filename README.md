@@ -49,8 +49,12 @@ compiling. JS/Wasm run the same core compiled with Emscripten as a
 C ABI module, loaded through `preloadSweetEditorCore` before any
 session is created. Limits: desktop classifiers other than
 linux-x86_64 are not built in CI yet, and a core that fails to load is
-an error state, never a fallback editor. Browser tests (Karma) are not
-run in CI yet: JS is test-verified on Node for all modules, Wasm on
+an error state, never a fallback editor. The Android sample also builds a minified release APK in CI (R8 +
+resource shrink, stripped native libraries); the native/compose AARs
+ship consumer keep rules for the name-based JNI entry points and
+measurer callbacks, so minified consumers keep working. Dokka API
+docs are generated in CI and uploaded as an artifact. Browser tests
+(Karma) are not run in CI yet: JS is test-verified on Node for all modules, Wasm on
 Node for core/native, and compose/Wasm is compile-verified (main+test)
 because Skiko cannot load in Node. No Maven publication yet.
 

@@ -58,6 +58,10 @@ import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
@@ -95,6 +99,9 @@ import io.github.rotalexdev.sweeteditor.core.encodeFoldRegions
 import io.github.rotalexdev.sweeteditor.core.encodeGestureEvent
 import io.github.rotalexdev.sweeteditor.core.encodeImeCommandBatch
 import io.github.rotalexdev.sweeteditor.core.expandSnippet
+import io.github.rotalexdev.sweeteditor.core.pageCursor
+import io.github.rotalexdev.sweeteditor.core.wordBoundaryAfter
+import io.github.rotalexdev.sweeteditor.core.wordBoundaryBefore
 import io.github.rotalexdev.sweeteditor.native.NativeEditorSession
 import io.github.rotalexdev.sweeteditor.native.applyDecorations
 import io.github.rotalexdev.sweeteditor.native.applyOptions
@@ -133,7 +140,12 @@ import kotlinx.coroutines.delay
  * keep selecting; there is no two-finger scroll, it would fight
  * drag-select), and core animations (fling, edge scroll, transient
  * scrollbar) are ticked on the delay each action result asks for.
- * Selection handles are draggable in both modes, a touch drag-select
+ * Selection handles are draggable in both modes, long-press/word
+ * select raises the Material 3 selection toolbar (copy/cut/paste/
+ * select-all through the core session), PageUp/PageDown move by a
+ * viewport, Ctrl/Cmd+Left/Right jump by word, Ctrl/Cmd+Home/End go
+ * to the document edges, and the caret blinks while editable and
+ * focused. A touch drag-select
  * shows a magnifier over the finger, and holding the drag pointer at
  * a viewport edge autoscrolls while extending the selection.
  * While editable and the text field is focused, a core IME command
@@ -193,6 +205,8 @@ public fun SweetEditorView(
     var coreSearchState by remember { mutableStateOf<CoreSearchState?>(null) }
     var completionSelected by remember { mutableIntStateOf(0) }
     var completionDismissed by remember { mutableStateOf(false) }
+    var selectionToolbarVisible by remember { mutableStateOf(false) }
+    var cursorBlinkOn by remember { mutableStateOf(true) }
     // Core animation scheduling: the last action result's flags/delay.
     // Nonzero flags keep the tick loop below alive; zero stops it.
     var animationFlags by remember { mutableIntStateOf(0) }
@@ -432,6 +446,19 @@ public fun SweetEditorView(
     LaunchedEffect(effectiveEditable) {
         if (!effectiveEditable) imeFocused = false
     }
+    // Caret blink: host presentation only. The core decides where the
+    // caret is and whether it exists; the view toggles its paint
+    // while editable + focused, and pins it on otherwise (read-only
+    // or unfocused carets must not vanish).
+    LaunchedEffect(effectiveEditable, imeFocused, state.cursor) {
+        cursorBlinkOn = true
+        if (effectiveEditable && imeFocused) {
+            while (true) {
+                delay(530L)
+                cursorBlinkOn = !cursorBlinkOn
+            }
+        }
+    }
     // Core IME command session: begun when editable + text-field
     // focused, ended on focus loss, read-only, session swap or
     // dispose (declared before the session-close effect below).
@@ -619,6 +646,29 @@ public fun SweetEditorView(
         syncNative(active)
         refreshSearchState()
     }
+    fun runSelectionToolbarAction(action: SelectionToolbarAction) {
+        when (action) {
+            SelectionToolbarAction.COPY -> state.copy(clipboard)
+            SelectionToolbarAction.CUT -> {
+                state.copy(clipboard)
+                session?.backspace()
+                session?.let { syncNative(it) }
+            }
+            SelectionToolbarAction.PASTE -> {
+                clipboard.read()?.let { text ->
+                    session?.insertText(text)
+                    session?.let { syncNative(it) }
+                }
+            }
+            SelectionToolbarAction.SELECT_ALL -> {
+                session?.selectAll()
+                session?.let { syncNative(it) }
+            }
+        }
+        selectionToolbarVisible = false
+        session?.ensureCursorVisible()
+        bump()
+    }
     fun closeSearch() {
         searchVisible = false
         session?.clearSearch()
@@ -758,6 +808,17 @@ public fun SweetEditorView(
                 }
                 Canvas(
                     Modifier.fillMaxSize()
+                        .semantics {
+                            contentDescription =
+                                if (effectiveEditable) {
+                                    "Code editor, line ${state.cursor.line + 1}, " +
+                                        "column ${state.cursor.col + 1}"
+                                } else {
+                                    "Code viewer, line ${state.cursor.line + 1}, " +
+                                        "column ${state.cursor.col + 1}"
+                                }
+                        }
+                        .pointerHoverIcon(PointerIcon.Text)
                         .focusable()
                         .onPreviewKeyEvent { event ->
                             if (event.type != KeyEventType.KeyDown) {
@@ -776,7 +837,17 @@ public fun SweetEditorView(
                                 closeSearch()
                                 return@onPreviewKeyEvent true
                             }
-                            if (!effectiveEditable) {
+                            if (event.key == Key.Escape && selectionToolbarVisible) {
+                                selectionToolbarVisible = false
+                                return@onPreviewKeyEvent true
+                            }
+                            val navigationKey = event.key in setOf(
+                                Key.DirectionLeft, Key.DirectionRight,
+                                Key.DirectionUp, Key.DirectionDown,
+                                Key.MoveHome, Key.MoveEnd,
+                                Key.PageUp, Key.PageDown,
+                            ) || (mod && event.key == Key.A) || (mod && event.key == Key.C)
+                            if (!effectiveEditable && !navigationKey) {
                                 return@onPreviewKeyEvent false
                             }
                             if (completionVisible) {
@@ -805,6 +876,20 @@ public fun SweetEditorView(
                                     }
                                     else -> Unit
                                 }
+                            }
+                            fun moveTo(targetLine: Int, targetCol: Int) {
+                                if (event.isShiftPressed) {
+                                    val anchor = state.selection
+                                    session.setSelection(
+                                        anchor?.startLine ?: state.cursor.line,
+                                        anchor?.startCol ?: state.cursor.col,
+                                        targetLine,
+                                        targetCol,
+                                    )
+                                } else {
+                                    session.setCursor(targetLine, targetCol)
+                                }
+                                syncNative(session)
                             }
                             fun homeEnd(end: Boolean) {
                                 val line = state.cursor.line
@@ -846,6 +931,32 @@ public fun SweetEditorView(
                                     session.insertText("\n"); syncNative(session); true
                                 }
                                 event.key == Key.Tab -> { session.insertText("    "); syncNative(session); true }
+                                mod && event.key == Key.DirectionLeft -> {
+                                    val t = state.document.wordBoundaryBefore(state.cursor)
+                                    moveTo(t.line, t.col); true
+                                }
+                                mod && event.key == Key.DirectionRight -> {
+                                    val t = state.document.wordBoundaryAfter(state.cursor)
+                                    moveTo(t.line, t.col); true
+                                }
+                                mod && event.key == Key.MoveHome -> { moveTo(0, 0); true }
+                                mod && event.key == Key.MoveEnd -> {
+                                    val last = state.document.lines.lastIndex.coerceAtLeast(0)
+                                    moveTo(last, state.document.lines.getOrElse(last) { "" }.length); true
+                                }
+                                event.key == Key.PageUp || event.key == Key.PageDown -> {
+                                    val pageLines = if (viewport.height > 0) {
+                                        (viewport.height / (lineHeight * density)).toInt()
+                                    } else {
+                                        20
+                                    }
+                                    val t = state.document.pageCursor(
+                                        state.cursor,
+                                        if (event.key == Key.PageDown) 1 else -1,
+                                        pageLines,
+                                    )
+                                    moveTo(t.line, t.col); true
+                                }
                                 event.key == Key.DirectionLeft -> {
                                     session.moveCursor(0, event.isShiftPressed); syncNative(session); true
                                 }
@@ -952,9 +1063,19 @@ public fun SweetEditorView(
                                 bump()
                             }
                             detectTapGestures(
-                                onDoubleTap = { offset -> selectWordAt(offset) },
-                                onLongPress = { offset -> selectWordAt(offset) },
+                                onDoubleTap = { offset ->
+                                    selectWordAt(offset)
+                                    selectionToolbarVisible = state.selection != null
+                                },
+                                onLongPress = { offset ->
+                                    selectWordAt(offset)
+                                    // Even with no word under the finger
+                                    // the toolbar is the touch path to
+                                    // paste/select-all.
+                                    selectionToolbarVisible = true
+                                },
                             ) { offset ->
+                                selectionToolbarVisible = false
                                 focusRequester.requestFocus()
                                 val marker = currentCoreModel?.foldMarkers?.firstOrNull { m ->
                                     offset.x in (m.x - 12f)..(m.x + m.width + 12f) &&
@@ -1119,7 +1240,10 @@ public fun SweetEditorView(
                         },
                 ) {
                     if (coreModel != null) {
-                        drawCoreRenderModel(coreModel, measurer, style, editorTheme)
+                        drawCoreRenderModel(
+                            coreModel, measurer, style, editorTheme,
+                            cursorVisible = cursorBlinkOn,
+                        )
                         // Magnifier: while a touch drag selects, a
                         // zoomed copy of the same core frame floats
                         // above the finger (below it near the top
@@ -1172,6 +1296,19 @@ public fun SweetEditorView(
                             acceptCompletion(item)
                         }
                     }
+                }
+                if (selectionToolbarVisible) {
+                    SweetEditorSelectionToolbar(
+                        actions = selectionToolbarActions(
+                            hasSelection = state.selectedText().isNotEmpty(),
+                            editable = effectiveEditable,
+                            clipboardHasText = !clipboard.read().isNullOrEmpty(),
+                        ),
+                        onAction = { runSelectionToolbarAction(it) },
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 8.dp),
+                    )
                 }
                 if (searchVisible) {
                     SweetEditorSearchBar(

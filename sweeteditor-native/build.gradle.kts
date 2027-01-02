@@ -62,7 +62,12 @@ kotlin {
         }
     }
     jvm()
-    android { namespace = "io.github.rotalexdev.sweeteditor.native"; compileSdk = 37; minSdk = 24 }
+    android {
+        namespace = "io.github.rotalexdev.sweeteditor.native"
+        compileSdk = 37
+        minSdk = 24
+        consumerProguardFiles("consumer-rules.pro")
+    }
     // iOS cinterop against the MIT core. The static library is built by CI
     // (macOS job) into <root>/build/native-ios/<target>/libsweeteditor.a
     // before any iOS compile/test; locally, build it the same way first
@@ -117,6 +122,22 @@ extensions.configure<org.gradle.api.publish.PublishingExtension> {
             licenses { license { name.set("Apache-2.0"); url.set("https://www.apache.org/licenses/LICENSE-2.0") } }
             developers { developer { id.set("rotalexdev"); name.set("rotalexdev") } }
             scm { url.set("https://github.com/elcosilol8/SweetEditor") }
+        }
+    }
+}
+
+// Dokka: API reference generated from KDoc in CI (artifact uploaded
+// there). Source links point at the CI-account repo until the owner
+// moves the project; reportUndocumented keeps missing KDoc visible
+// in the CI log without failing the build on day one.
+dokka {
+    moduleName.set("SweetEditor Native")
+    dokkaSourceSets.configureEach {
+        reportUndocumented.set(true)
+        sourceLink {
+            localDirectory.set(file("src"))
+            remoteUrl("https://github.com/elcosilol8/SweetEditor/tree/main/sweeteditor-native/src")
+            remoteLineSuffix.set("#L")
         }
     }
 }

@@ -20,7 +20,26 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // Minified + resource-shrunk release is the proof that the
+            // library survives R8: JNI entry points and the measurer
+            // callbacks are name-based, so the keep rules (consumer
+            // rules from :sweeteditor-native/:sweeteditor-compose plus
+            // proguard-rules.pro here) are load-bearing, and CI builds
+            // this variant and checks mapping + stripped .so.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+        }
+    }
+    packaging {
+        jniLibs {
+            // Strip native libraries in the APK (the default); stated
+            // explicitly so nobody re-adds debug symbols by accident.
+            // keepDebugSymbols stays empty on purpose.
+            useLegacyPackaging = false
         }
     }
     buildFeatures {

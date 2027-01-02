@@ -40,10 +40,20 @@ editable, completionProvider, syntaxProvider, foldProvider,
 onLinkClick, completionPopup)` preloads the core
 (`preloadSweetEditorCore`) behind a Material 3 loading indicator and
 creates the session itself. Interaction: tap places caret, drag
-selects, double-tap / long-press selects the word, gutter fold marker
-toggles the fold, hardware keys edit (chars, Enter, Backspace, Delete,
-arrows, Home/End, Ctrl/Cmd+A/C/X/V/Z/Y) through the platform
-clipboard, soft-keyboard IME through a transparent Compose text field.
+selects, double-tap / long-press selects the word and raises the
+Material 3 selection toolbar (`SweetEditorSelectionToolbar`, actions
+from the pure `selectionToolbarActions(hasSelection, editable,
+clipboardHasText)` rule: copy/cut/paste/select-all through the core
+session), gutter fold marker toggles the fold, hardware keys edit
+(chars, Enter, Backspace, Delete, arrows, Home/End,
+Ctrl/Cmd+A/C/X/V/Z/Y, PageUp/PageDown by viewport,
+Ctrl/Cmd+Left/Right by word, Ctrl/Cmd+Home/End to document edges;
+navigation/copy also work read-only) through the platform clipboard,
+soft-keyboard IME through a transparent Compose text field. The
+caret blinks while editable and focused; the canvas carries a text
+pointer icon and an accessibility content description. Snapshot
+navigation helpers: `EditorDocument.wordBoundaryBefore/After(cursor)`
+and `pageCursor(cursor, pages, pageLines)`.
 Read-only when `editable` is false or `state.readOnly` is true. All
 host seams are state-hoisted parameters: `theme` (null derives from
 Material 3, see Theme), `syntaxProvider` / `foldProvider` (see Syntax

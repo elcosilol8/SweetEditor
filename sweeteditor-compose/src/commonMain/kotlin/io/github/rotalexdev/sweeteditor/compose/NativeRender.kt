@@ -56,6 +56,7 @@ internal fun DrawScope.drawCoreRenderModel(
     measurer: TextMeasurer,
     baseStyle: TextStyle,
     theme: SweetEditorTheme,
+    cursorVisible: Boolean = true,
 ) {
     drawRect(theme.background)
     for (effect in model.rangeEffects) {
@@ -130,7 +131,7 @@ internal fun DrawScope.drawCoreRenderModel(
         val layout = measurer.measure(glyph, baseStyle.copy(color = theme.gutter))
         drawText(layout, topLeft = Offset(marker.x, marker.y))
     }
-    if (model.cursor.visible) {
+    if (model.cursor.visible && cursorVisible) {
         drawLine(
             theme.cursor,
             Offset(model.cursor.x, model.cursor.y),

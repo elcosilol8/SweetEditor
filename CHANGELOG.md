@@ -1,5 +1,19 @@
 # Changelog
 ## Unreleased
+- Release proof: `:sample-android` release builds with R8 minify +
+  resource shrink; `:sweeteditor-native` and `:sweeteditor-compose`
+  ship consumer keep rules for the name-based JNI entry points and
+  measurer callbacks, and CI assembles the release APK and verifies
+  mapping keeps, stripped `.so` (no `.symtab`), JNI symbols present
+  and a smaller APK than debug.
+- Dokka: modules configure name/source links/report-undocumented;
+  CI verifies the generated HTML and uploads it as an artifact.
+- View parity: long-press/word-select raises a Material 3 selection
+  toolbar (copy/cut/paste/select-all, pure enablement rule),
+  PageUp/PageDown move by a viewport, Ctrl/Cmd+Left/Right jump by
+  word, Ctrl/Cmd+Home/End go to document edges, navigation/copy keys
+  work read-only, the caret blinks while editable+focused, text
+  pointer icon and accessibility content description on the canvas.
 - Scrollbar: `EditorOptions.scrollbar` is a typed `ScrollbarConfig`
   (thickness, min thumb, hit padding, ALWAYS/TRANSIENT/NEVER mode,
   draggable thumb, track-tap mode, fade timings) forwarded whole to

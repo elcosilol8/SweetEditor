@@ -55,7 +55,21 @@ jobs:
       - name: Wasm tests on Node (core+native) + compose compile
         run: ./gradlew :sweeteditor-core:wasmJsNodeTest :sweeteditor-native:wasmJsNodeTest :sweeteditor-compose:compileTestKotlinWasmJs --stacktrace
       - name: Dokka API docs
-        run: ./gradlew :sweeteditor-core:dokkaHtml :sweeteditor-compose:dokkaHtml :sweeteditor-native:dokkaHtml --stacktrace
+        run: |
+          set -e
+          ./gradlew :sweeteditor-core:dokkaHtml :sweeteditor-compose:dokkaHtml :sweeteditor-native:dokkaHtml --stacktrace
+          for m in sweeteditor-core sweeteditor-compose sweeteditor-native; do
+            test -f "$m/build/dokka/html/index.html"
+            echo "$m dokka pages: $(find "$m/build/dokka/html" -name '*.html' | wc -l)"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sweeteditor-dokka-html
+          path: |
+            sweeteditor-core/build/dokka/html
+            sweeteditor-compose/build/dokka/html
+            sweeteditor-native/build/dokka/html
+          if-no-files-found: error
       # publishToMavenLocal packages the Android AAR and the JVM jar; the
       # sweeteditor-jni plugin CMake-builds libsweeteditor_jni.so for
       # arm64-v8a + x86_64 (AAR jniLibs) and for the host (jar
@@ -73,6 +87,10 @@ jobs:
           unzip -l "$AAR"
           unzip -l "$AAR" | grep -q "jni/arm64-v8a/libsweeteditor_jni.so"
           unzip -l "$AAR" | grep -q "jni/x86_64/libsweeteditor_jni.so"
+          # Consumer keep rules must ride in the AAR: JNI is name-based,
+          # so a minified consumer without them breaks at runtime.
+          unzip -p "$AAR" proguard.txt | grep -q "NativeJni"
+          unzip -p "$AAR" proguard.txt | grep -q "NativeTextMeasurer"
           unzip -l "$JAR"
           unzip -l "$JAR" | grep -q "jni/linux-x86_64/libsweeteditor_jni.so"
       # JS/Wasm jars must carry the compiled core module as resources;
@@ -101,6 +119,39 @@ jobs:
         with:
           name: sweeteditor-sample-debug-apk
           path: sample-android/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      # Release = R8 minify + resource shrink + stripped native libs.
+      # This is the consumer-survival proof for the name-based JNI:
+      # mapping must keep NativeJni/measurer names, the .so in the APK
+      # must have no .symtab, and the APK must be smaller than debug.
+      - name: Assemble minified release APK (strip + R8 proof)
+        run: |
+          set -e
+          ./gradlew :sample-android:assembleRelease --stacktrace
+          APK=$(find sample-android/build/outputs/apk/release -name "*.apk" | head -1)
+          DEBUG_APK=$(find sample-android/build/outputs/apk/debug -name "*.apk" | head -1)
+          echo "APK=$APK"; test -n "$APK"
+          ls -lh "$APK" "$DEBUG_APK"
+          test "$(stat -c%s "$APK")" -lt "$(stat -c%s "$DEBUG_APK")"
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libsweeteditor_jni.so"
+          MAPPING=sample-android/build/outputs/mapping/release/mapping.txt
+          test -f "$MAPPING"
+          grep -q "io.github.rotalexdev.sweeteditor.native.NativeJni -> io.github.rotalexdev.sweeteditor.native.NativeJni" "$MAPPING"
+          grep -q "ComposeNativeMeasurer -> io.github.rotalexdev.sweeteditor.compose.ComposeNativeMeasurer" "$MAPPING"
+          mkdir -p build/release-apk-check
+          unzip -o -q "$APK" "lib/arm64-v8a/libsweeteditor_jni.so" -d build/release-apk-check
+          SO=build/release-apk-check/lib/arm64-v8a/libsweeteditor_jni.so
+          file "$SO"
+          if readelf -S "$SO" | grep -q "\.symtab"; then
+            echo "FAIL: release .so still has .symtab (not stripped)"; exit 1
+          fi
+          readelf -Ws "$SO" | grep -q "Java_io_github_rotalexdev_sweeteditor_native_NativeJni_createSession"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sweeteditor-sample-release-apk
+          path: |
+            sample-android/build/outputs/apk/release/*.apk
+            sample-android/build/outputs/mapping/release/mapping.txt
           if-no-files-found: error
   ios:
     name: iOS arm64 + simulator (macOS)
