@@ -2178,21 +2178,6 @@ private fun CoreRenderModel.positionAt(offset: Offset): Pair<Int, Int>? {
     return line.logicalLine to col
 }
 
-/**
- * Legacy default completion popup, kept for source compatibility.
- * The view's default slot is now the Material 3 [CompletionPopup]
- * with keyboard selection; [theme] is ignored because the popup
- * follows `MaterialTheme`.
- */
-@Composable
-public fun DefaultCompletionPopup(
-    items: List<CompletionItem>,
-    theme: SweetEditorTheme,
-    onPick: (CompletionItem) -> Unit,
-) {
-    CompletionPopup(items, selectedIndex = 0, onSelect = onPick)
-}
-
 // Core gesture event types (gesture.h ordinals, see docs/CORE_API.md
 // 2.7): touch 1/3/5/6, mouse wheel 10. Modifier bitmask SHIFT=1
 // CTRL=2 ALT=4 META=8.

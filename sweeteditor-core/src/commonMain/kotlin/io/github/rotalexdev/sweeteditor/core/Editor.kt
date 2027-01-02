@@ -13,9 +13,10 @@ public data class EditorDocument(val text: String, val languageId: String? = nul
 }
 
 /**
- * Syntax category of a [SyntaxSpan]. Host-side only: the host maps each
- * kind to a registered style id when encoding spans for the core, so
- * kinds never cross the wire as ordinals.
+ * Syntax category of a [SyntaxSpan]. The host maps each kind to a
+ * registered style id (`ordinal + 1`, the core convention the view
+ * and `SyntaxTheme.styleId` both use), so ordinals are load-bearing:
+ * append new kinds at the end, never reorder.
  */
 public enum class TokenKind {
     KEYWORD, STRING, NUMBER, COMMENT, TYPE, PLAIN,
@@ -240,7 +241,11 @@ public class SweetEditorState(document: EditorDocument) {
     public var selection: Selection? = null
         private set
 
-    /** Host scroll position hint, retained across tab switches. */
+    /**
+     * Last line passed to [requestGoto], retained across tab
+     * switches so the host can restore scroll by re-issuing the
+     * request. Setting it directly does not scroll the view.
+     */
     public var scrollLine: Int = 0
 
     /** Pending [requestGoto] the view has not consumed yet, if any. */
@@ -288,13 +293,6 @@ public class SweetEditorState(document: EditorDocument) {
 
     /** Immutable host decorations; replace wholesale to change. */
     public var decorations: EditorDecorations = EditorDecorations.Empty
-
-    /** Extra caret positions shown as decorations, if the host sets any. */
-    public var extraCursors: List<Cursor> = emptyList()
-        private set
-
-    /** Active IME composition range (UTF-16 offsets), if the host tracks it. */
-    public var imeComposition: IntRange? = null
 
     /**
      * Mirror the compiled core's authoritative document/caret/selection.
@@ -416,13 +414,4 @@ public class SweetEditorState(document: EditorDocument) {
             .sortedBy { it.label.lowercase() }
     }
 
-    /** Add an extra caret decoration at ([line], [col]). */
-    public fun addCursorAt(line: Int, col: Int) {
-        extraCursors = extraCursors + Cursor(line, col)
-    }
-
-    /** Remove all extra caret decorations. */
-    public fun clearExtraCursors() {
-        extraCursors = emptyList()
-    }
 }

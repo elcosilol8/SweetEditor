@@ -42,6 +42,59 @@ class SyntaxGoldenTest {
     }
 
     @Test
+    fun multilineParameterLists() {
+        // Continuation lines classify like the declarer's line, in
+        // both lexer families; a call inside a default value and a
+        // plain call argument stay variables.
+        val kotlin = golden(
+            SyntaxLanguage.KOTLIN,
+            """
+            fun greet(
+                name: String,
+                count: Int = compute(seed),
+                val label: String,
+            ): String {
+                return render(name)
+            }
+            class User(
+                val id: Int,
+                name: String,
+            )
+            """.trimIndent(),
+        )
+        assertTrue(TokenKind.PARAMETER to "name" in kotlin, kotlin.toString())
+        assertTrue(TokenKind.PARAMETER to "count" in kotlin, kotlin.toString())
+        assertTrue(TokenKind.PARAMETER to "label" in kotlin, kotlin.toString())
+        assertTrue(TokenKind.PARAMETER to "id" in kotlin, kotlin.toString())
+        assertTrue(TokenKind.VARIABLE to "seed" in kotlin, kotlin.toString())
+        assertTrue(TokenKind.PARAMETER to "seed" !in kotlin, kotlin.toString())
+
+        val python = golden(
+            SyntaxLanguage.PYTHON,
+            "def greet(\n    name,\n    count=3,\n):\n    return render(name)\n",
+        )
+        assertTrue(TokenKind.PARAMETER to "name" in python, python.toString())
+        assertTrue(TokenKind.PARAMETER to "count" in python, python.toString())
+
+        val rust = golden(
+            SyntaxLanguage.RUST,
+            "fn greet(\n    name: &str,\n    count: i32,\n) -> i32 {\n    count\n}\n",
+        )
+        assertTrue(TokenKind.PARAMETER to "name" in rust, rust.toString())
+        assertTrue(TokenKind.PARAMETER to "count" in rust, rust.toString())
+
+        // No declarer, no parameter claim: multi-line call arguments
+        // are variables on every line.
+        val call = golden(
+            SyntaxLanguage.KOTLIN,
+            "val total = compute(\n    seed,\n    other,\n)\n",
+        )
+        assertTrue(TokenKind.PARAMETER to "seed" !in call, call.toString())
+        assertTrue(TokenKind.VARIABLE to "seed" in call, call.toString())
+        assertTrue(TokenKind.VARIABLE to "other" in call, call.toString())
+    }
+
+    @Test
     fun kotlinNestedBlockCommentAndRawString() {
         val spans = golden(
             SyntaxLanguage.KOTLIN,

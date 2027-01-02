@@ -27,3 +27,4 @@ dependencyResolutionManagement {
 }
 
 include(":sweeteditor-jni-gradle-plugin")
+include(":sweeteditor-grammar-gradle-plugin")

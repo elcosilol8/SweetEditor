@@ -29,6 +29,14 @@ internal data class LexState(
     val embedded: SyntaxLanguage? = null,
     /** Start state of the embedded lexer at this line. */
     val inner: LexState? = null,
+    /**
+     * Parenthesis depth inside a declaration parameter list carried
+     * across lines (1 = directly in the list, >1 = nested default
+     * value / call). Zero outside one. This is what lets a parameter
+     * on a continuation line classify as PARAMETER exactly like one
+     * on the declarer's line.
+     */
+    val paramDepth: Int = 0,
 ) {
     enum class Mode {
         NORMAL, BLOCK_COMMENT, RAW_STRING, TEXT_BLOCK,
@@ -125,7 +133,52 @@ internal fun Char.isIdentPart(): Boolean = isLetterOrDigit() || this == '_' || t
 
 private val PARAMETER_DECLARERS = listOf(
     "fun ", "func ", "function ", "def ", "fn ", "constructor(",
+    // Primary constructors / records: `class User(val id: Int)`,
+    // `record Point(int x, int y)`. A supertype call after `:` is
+    // the known lexical false positive of this rule.
+    "class ", "record ",
 )
+
+private val PARAMETER_DECLARER_WORDS = setOf(
+    "fun", "func", "function", "def", "fn", "constructor",
+    "class", "record",
+)
+
+/**
+ * Tracks declaration parameter lists token by token so the depth
+ * survives line breaks through [LexState.paramDepth]. A declarer
+ * keyword arms the tracker; the next `(` opens the list (depth 1),
+ * nested parentheses (default values, calls, function types) push
+ * deeper, and only depth 1 classifies identifiers as parameters —
+ * an argument of a call inside a default value stays a variable.
+ * A body brace or statement end before any `(` disarms it, so
+ * `fun` in a comment-free expression never leaks into a later call.
+ */
+internal class ParamTracker(startDepth: Int) {
+    var depth: Int = startDepth
+        private set
+    private var pending: Boolean = false
+
+    /** True directly inside the parameter list (not nested in it). */
+    val inParams: Boolean get() = depth == 1
+
+    fun word(word: String) {
+        if (depth == 0 && word in PARAMETER_DECLARER_WORDS) pending = true
+    }
+
+    fun punct(c: Char) {
+        when (c) {
+            '(' -> if (pending) {
+                depth = 1
+                pending = false
+            } else if (depth > 0) {
+                depth++
+            }
+            ')' -> if (depth > 0) depth--
+            '{', ';' -> if (depth == 0) pending = false
+        }
+    }
+}
 
 /**
  * True when the identifier at [start] sits in a declaration parameter
@@ -133,8 +186,9 @@ private val PARAMETER_DECLARERS = listOf(
  * parenthesis is still open, and no body brace intervenes. This is
  * what keeps call arguments (`f(name)`) variables while declaration
  * parameters (`fun f(name: String)`, `def f(name)`) are parameters,
- * without a parser. Multi-line parameter lists after the first line
- * are not claimed.
+ * without a parser. Continuation lines of a multi-line list are
+ * covered by [ParamTracker] depth carried in [LexState.paramDepth];
+ * this same-line check remains for the declarer's own line.
  */
 internal fun isParameterContext(line: String, start: Int): Boolean {
     val prefix = line.substring(0, start)

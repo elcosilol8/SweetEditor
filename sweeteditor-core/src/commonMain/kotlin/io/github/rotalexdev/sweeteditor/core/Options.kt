@@ -141,7 +141,47 @@ public data class EditorOptions(
     public val revealSelectionEndOnSelectAll: Boolean = false,
     /** Relative line numbers (distance from caret line, caret absolute); painter-honored. */
     public val relativeLineNumbers: Boolean = false,
-)
+) {
+    init {
+        // Reject values the core would silently clamp or misread, the
+        // same policy ScrollbarConfig already applies: a configured
+        // option must mean what it says.
+        require(tabSize in 1..32) { "tabSize must be in 1..32, was $tabSize" }
+        require(touchSlop.isFinite() && touchSlop >= 0f) {
+            "touchSlop must be finite and >= 0, was $touchSlop"
+        }
+        require(doubleTapTimeoutMs >= 0) {
+            "doubleTapTimeoutMs must be >= 0, was $doubleTapTimeoutMs"
+        }
+        require(longPressMs >= 0) { "longPressMs must be >= 0, was $longPressMs" }
+        require(maxUndoStackSize >= 1) {
+            "maxUndoStackSize must be >= 1, was $maxUndoStackSize"
+        }
+        require(keyChordTimeoutMs >= 0) {
+            "keyChordTimeoutMs must be >= 0, was $keyChordTimeoutMs"
+        }
+        require(scale.isFinite() && scale > 0f) { "scale must be finite and > 0, was $scale" }
+        require(lineSpacingAddPx.isFinite()) {
+            "lineSpacingAddPx must be finite, was $lineSpacingAddPx"
+        }
+        require(lineSpacingMultiplier.isFinite() && lineSpacingMultiplier > 0f) {
+            "lineSpacingMultiplier must be finite and > 0, was $lineSpacingMultiplier"
+        }
+        require(contentStartPaddingPx.isFinite() && contentStartPaddingPx >= 0f) {
+            "contentStartPaddingPx must be finite and >= 0, was $contentStartPaddingPx"
+        }
+        require(flingFriction.isFinite() && flingFriction >= 0f) {
+            "flingFriction must be finite and >= 0, was $flingFriction"
+        }
+        require(flingMinVelocity.isFinite() && flingMinVelocity >= 0f) {
+            "flingMinVelocity must be finite and >= 0, was $flingMinVelocity"
+        }
+        require(flingMaxVelocity.isFinite() && flingMaxVelocity >= flingMinVelocity) {
+            "flingMaxVelocity must be finite and >= flingMinVelocity " +
+                "($flingMinVelocity), was $flingMaxVelocity"
+        }
+    }
+}
 
 /** Defaults object, Compose-style. */
 public object SweetEditorDefaults {

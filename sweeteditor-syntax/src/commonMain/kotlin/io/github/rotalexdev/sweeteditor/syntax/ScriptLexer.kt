@@ -75,12 +75,18 @@ internal class ScriptLexer private constructor(
         val n = line.length
 
         var pendingHeredocs: List<Heredoc> = emptyList()
+        val params = ParamTracker(start.paramDepth)
+        fun carried(
+            mode: LexState.Mode = LexState.Mode.NORMAL,
+            depth: Int = 0,
+            marker: String = "",
+        ): LexState = LexState(mode, depth, marker, paramDepth = params.depth)
         when (state.mode) {
             LexState.Mode.HEREDOC -> {
                 val queue = Heredoc.decodeAll(state.marker)
                 val current = queue.firstOrNull()
                 if (current == null) {
-                    state = LexState.Initial
+                    state = carried()
                 } else {
                     val end = heredocTerminatorEnd(line, current)
                     if (end < 0) {
@@ -90,14 +96,14 @@ internal class ScriptLexer private constructor(
                     sink.add(0, end, TokenKind.STRING)
                     i = end
                     pendingHeredocs = queue.drop(1)
-                    state = LexState.Initial
+                    state = carried()
                     if (i >= n) {
                         return LineResult(
                             sink.build(),
                             if (pendingHeredocs.isEmpty()) {
-                                LexState.Initial
+                                carried()
                             } else {
-                                LexState(LexState.Mode.HEREDOC, marker = Heredoc.encodeAll(pendingHeredocs))
+                                carried(LexState.Mode.HEREDOC, marker = Heredoc.encodeAll(pendingHeredocs))
                             },
                         )
                     }
@@ -108,7 +114,7 @@ internal class ScriptLexer private constructor(
                     sink.add(0, n, TokenKind.COMMENT)
                     return LineResult(
                         sink.build(),
-                        if (line.startsWith("=end")) LexState.Initial else state,
+                        if (line.startsWith("=end")) carried() else state,
                     )
                 }
                 if (state.marker.isNotEmpty()) {
@@ -121,16 +127,16 @@ internal class ScriptLexer private constructor(
                     }
                     sink.add(0, at + state.marker.length, TokenKind.COMMENT)
                     i = at + state.marker.length
-                    state = LexState.Initial
+                    state = carried()
                     if (i >= n) return LineResult(sink.build(), state)
                 } else {
                     val close = scanBlockComment(line, 0, state.depth)
                     sink.add(0, close.end, TokenKind.COMMENT)
                     i = close.end
                     state = if (close.depth > 0) {
-                        LexState(LexState.Mode.BLOCK_COMMENT, close.depth)
+                        carried(LexState.Mode.BLOCK_COMMENT, close.depth)
                     } else {
-                        LexState.Initial
+                        carried()
                     }
                     if (i >= n) return LineResult(sink.build(), state)
                 }
@@ -145,7 +151,7 @@ internal class ScriptLexer private constructor(
                 }
                 sink.add(0, at + terminator.length, TokenKind.STRING)
                 i = at + terminator.length
-                state = LexState.Initial
+                state = carried()
             }
             else -> Unit
         }
@@ -170,7 +176,7 @@ internal class ScriptLexer private constructor(
                     sink.add(0, n, TokenKind.COMMENT)
                     return LineResult(
                         sink.build(),
-                        LexState(LexState.Mode.BLOCK_COMMENT, marker = "=end"),
+                        carried(LexState.Mode.BLOCK_COMMENT, marker = "=end"),
                     )
                 }
                 phpTags && line.startsWith("<?php", i) -> {
@@ -198,7 +204,7 @@ internal class ScriptLexer private constructor(
                         sink.add(i, n, TokenKind.PREPROCESSOR)
                         return LineResult(
                             sink.build(),
-                            LexState(LexState.Mode.BLOCK_COMMENT, marker = "#-}"),
+                            carried(LexState.Mode.BLOCK_COMMENT, marker = "#-}"),
                         )
                     }
                     sink.add(i, at + 3, TokenKind.PREPROCESSOR)
@@ -213,7 +219,7 @@ internal class ScriptLexer private constructor(
                         sink.add(i, n, TokenKind.COMMENT)
                         return LineResult(
                             sink.build(),
-                            LexState(LexState.Mode.BLOCK_COMMENT, marker = terminator),
+                            carried(LexState.Mode.BLOCK_COMMENT, marker = terminator),
                         )
                     }
                     sink.add(i, at + terminator.length, TokenKind.COMMENT)
@@ -228,7 +234,7 @@ internal class ScriptLexer private constructor(
                         sink.add(i, n, TokenKind.STRING)
                         return LineResult(
                             sink.build(),
-                            LexState(LexState.Mode.TEXT_BLOCK, marker = terminator),
+                            carried(LexState.Mode.TEXT_BLOCK, marker = terminator),
                         )
                     }
                     sink.add(i, at + terminator.length, TokenKind.STRING)
@@ -259,7 +265,7 @@ internal class ScriptLexer private constructor(
                     if (close.depth > 0) {
                         return LineResult(
                             sink.build(),
-                            LexState(LexState.Mode.BLOCK_COMMENT, close.depth),
+                            carried(LexState.Mode.BLOCK_COMMENT, close.depth),
                         )
                     }
                     prevSignificant = blockCommentEnd
@@ -271,7 +277,7 @@ internal class ScriptLexer private constructor(
                         sink.add(i, n, TokenKind.STRING)
                         return LineResult(
                             sink.build(),
-                            LexState(LexState.Mode.TEXT_BLOCK, marker = terminator),
+                            carried(LexState.Mode.TEXT_BLOCK, marker = terminator),
                         )
                     }
                     sink.add(i, at + 3, TokenKind.STRING)
@@ -290,14 +296,15 @@ internal class ScriptLexer private constructor(
                             sink.add(i, n, TokenKind.STRING)
                             return LineResult(
                                 sink.build(),
-                                LexState(LexState.Mode.RAW_STRING, marker = terminator),
+                                carried(LexState.Mode.RAW_STRING, marker = terminator),
                             )
                         }
                         sink.add(i, at + terminator.length, TokenKind.STRING)
                         i = at + terminator.length
                         prevSignificant = "\""
                     } else {
-                        val (next, word) = lexIdent(line, i, sink, prevSignificant)
+                        val (next, word) = lexIdent(line, i, sink, prevSignificant, params.inParams)
+                        params.word(word)
                         prevSignificant = word
                         i = next
                     }
@@ -308,7 +315,7 @@ internal class ScriptLexer private constructor(
                         sink.add(i, n, TokenKind.STRING)
                         return LineResult(
                             sink.build(),
-                            LexState(LexState.Mode.RAW_STRING, marker = "`"),
+                            carried(LexState.Mode.RAW_STRING, marker = "`"),
                         )
                     }
                     sink.add(i, at + 1, TokenKind.STRING)
@@ -320,7 +327,7 @@ internal class ScriptLexer private constructor(
                     if (end < 0) {
                         return LineResult(
                             sink.build(),
-                            LexState(LexState.Mode.TEXT_BLOCK, marker = "`"),
+                            carried(LexState.Mode.TEXT_BLOCK, marker = "`"),
                         )
                     }
                     i = end
@@ -466,7 +473,8 @@ internal class ScriptLexer private constructor(
                     i = j
                 }
                 c.isIdentStart() -> {
-                    val (next, word) = lexIdent(line, i, sink, prevSignificant)
+                    val (next, word) = lexIdent(line, i, sink, prevSignificant, params.inParams)
+                    params.word(word)
                     prevSignificant = word
                     i = next
                 }
@@ -478,6 +486,7 @@ internal class ScriptLexer private constructor(
                 }
                 c in "{}()[];,." -> {
                     sink.add(i, i + 1, TokenKind.PUNCTUATION)
+                    params.punct(c)
                     prevSignificant = c.toString()
                     i++
                 }
@@ -494,9 +503,9 @@ internal class ScriptLexer private constructor(
         return LineResult(
             sink.build(),
             if (pendingHeredocs.isEmpty()) {
-                LexState.Initial
+                carried()
             } else {
-                LexState(LexState.Mode.HEREDOC, marker = Heredoc.encodeAll(pendingHeredocs))
+                carried(LexState.Mode.HEREDOC, marker = Heredoc.encodeAll(pendingHeredocs))
             },
         )
     }
@@ -796,6 +805,7 @@ internal class ScriptLexer private constructor(
         start: Int,
         sink: SpanSink,
         prevSignificant: String,
+        inParams: Boolean = false,
     ): Pair<Int, String> {
         var j = start
         while (j < line.length &&
@@ -820,9 +830,13 @@ internal class ScriptLexer private constructor(
             next == '(' -> TokenKind.FUNCTION
             word.first().isUpperCase() -> TokenKind.TYPE
             prevSignificant in DECLARERS -> TokenKind.FUNCTION
+            prevSignificant in VARIABLE_DECLARERS && inParams -> TokenKind.PARAMETER
             prevSignificant in VARIABLE_DECLARERS -> TokenKind.VARIABLE
             (prevSignificant == "(" || prevSignificant == ",") &&
-                isParameterContext(line, start) -> TokenKind.PARAMETER
+                (inParams || isParameterContext(line, start)) -> TokenKind.PARAMETER
+            // First token of a continuation line inside the list:
+            // parameter shape only, never a bare expression.
+            prevSignificant.isEmpty() && inParams && next in ":,=)" -> TokenKind.PARAMETER
             else -> TokenKind.VARIABLE
         }
         sink.add(start, j, kind)

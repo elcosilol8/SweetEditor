@@ -1,6 +1,6 @@
 package io.github.rotalexdev.sweeteditor.core
 
-/** Span layers, mirroring the MIT core decoration layers (behavioral parity). */
+/** Span layers; ordinals are the core's wire values, so never reorder. */
 public enum class SpanLayer { SYNTAX, SEMANTIC, OVERLAY }
 
 /** A styled range on one line; [styleId] is host-registered. */

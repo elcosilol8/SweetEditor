@@ -15,18 +15,15 @@ import io.github.rotalexdev.sweeteditor.core.SyntaxSpan
  * native grammar per language per target. See docs/SYNTAX.md.
  *
  * ```
- * val highlighter = syntaxHighlighter {
+ * val provider = syntaxHighlighter {
  *     language(SyntaxLanguage.KOTLIN)
- *     theme(SyntaxTheme.Dark)
- * }
- * val provider = highlighter.provider() // SyntaxProvider for the view
+ * }.provider() // SyntaxProvider for the view; colors come from the
+ * // view theme (Compose) or SyntaxTheme ARGB (non-Compose hosts)
  * ```
  */
 public class SyntaxHighlighter internal constructor(
     /** Language lexed when a document does not name one. */
     public val defaultLanguage: SyntaxLanguage?,
-    /** Theme hosts register style colors from. */
-    public val theme: SyntaxTheme,
 ) {
     /**
      * Full highlight of [doc]. Language resolution: the document's
@@ -51,26 +48,20 @@ public class SyntaxHighlighter internal constructor(
     public fun provider(): SyntaxProvider = HighlightingProvider(this)
 
     public companion object {
-        /** Highlighter for [language] with [theme]; DSL-free shortcut. */
-        public fun of(
-            language: SyntaxLanguage,
-            theme: SyntaxTheme = SyntaxTheme.Dark,
-        ): SyntaxHighlighter = SyntaxHighlighter(language, theme)
+        /** Highlighter for [language]; DSL-free shortcut. */
+        public fun of(language: SyntaxLanguage): SyntaxHighlighter =
+            SyntaxHighlighter(language)
     }
 }
 
 /** Builder for [syntaxHighlighter]. */
 public class SyntaxHighlighterBuilder internal constructor() {
     private var language: SyntaxLanguage? = null
-    private var theme: SyntaxTheme = SyntaxTheme.Dark
 
     /** Default language for documents without a `languageId`. */
     public fun language(language: SyntaxLanguage): Unit { this.language = language }
 
-    /** Theme hosts register style colors from. */
-    public fun theme(theme: SyntaxTheme): Unit { this.theme = theme }
-
-    internal fun build(): SyntaxHighlighter = SyntaxHighlighter(language, theme)
+    internal fun build(): SyntaxHighlighter = SyntaxHighlighter(language)
 }
 
 /** Builds a [SyntaxHighlighter]; see [SyntaxHighlighter] for an example. */

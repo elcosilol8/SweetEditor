@@ -258,7 +258,7 @@ class CoreProtocolTest {
     fun encodesSearchRequestAndDecodesSearchState() {
         assertContentEquals(
             Bytes().str("val")
-                .i32(0).i32(0).i32(0).i32(1) // case, whole word, regex, wrap (bool_i32)
+                .i32(1).i32(0).i32(0).i32(1) // case (sensitive default), whole word, regex, wrap
                 .i32(10_000)
                 .build(),
             encodeSearchRequest("val"),

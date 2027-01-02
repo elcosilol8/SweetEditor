@@ -62,8 +62,7 @@ The default popup slot is the Material 3 `CompletionPopup(items,
 selectedIndex, onSelect)`; the slot signature is
 `(items, selectedIndex, onPick)` so hosts can render their own with
 the same keyboard selection (Up/Down move, Enter/Tab accept, Escape
-dismisses). `DefaultCompletionPopup(items, theme, onPick)` remains
-as a compatibility wrapper.
+dismisses).
 Diagnostics are readable in the view: with the caret on a diagnostic
 the Material 3 `SweetEditorDiagnosticCard` shows severity, message,
 source and position, with previous/next/close; F8 / Shift+F8 jump
@@ -93,9 +92,10 @@ scroll position is estimated.
 
 `SweetEditorState(document)` is retained by the host across tab switches.
 Read-only mirror, synced from the session: `document` (`EditorDocument`),
-`cursor` (`Cursor`), `selection` (`Selection?`), `extraCursors`.
-Host-set: `scrollLine`, `readOnly`, `options`, `decorations`,
-`imeComposition`. `syncFromNative(text, cursorLine, cursorColumn,
+`cursor` (`Cursor`), `selection` (`Selection?`).
+Host-set: `readOnly`, `options`, `decorations`. `scrollLine` is the
+last `requestGoto` line, retained for scroll restore by re-issuing
+the request. `syncFromNative(text, cursorLine, cursorColumn,
 selection)` is the view/session seam, not a host editing API.
 `snapshot()` returns the immutable `EditorUiState` (document, cursor,
 selection, readOnly, decorations; undo availability is not mirrored).
@@ -103,8 +103,7 @@ selection, readOnly, decorations; undo availability is not mirrored).
 Pure snapshot helpers: `selectedText()`, `copy(clipboard)`,
 `caretOffset()`, `selectionOffsets()`, `wordRangeAt(line, col)`,
 `bracketMatch()`, `search(...)`, `completions(provider, triggerChar)`,
-`completionPrefixRange()`, `addCursorAt(line, col)`,
-`clearExtraCursors()`. Columns are 0-based UTF-16 code units everywhere.
+`completionPrefixRange()`. Columns are 0-based UTF-16 code units everywhere.
 `EditorClipboard` / `InMemoryClipboard` abstract the clipboard for
 `copy(...)`; cut/paste go through the core session in the view.
 

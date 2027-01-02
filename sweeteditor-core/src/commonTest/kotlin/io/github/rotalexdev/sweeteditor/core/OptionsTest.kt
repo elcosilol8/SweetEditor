@@ -99,4 +99,48 @@ class OptionsTest {
         assertEquals(EditorOptions().tabSize, changed.tabSize)
         assertEquals(EditorOptions().scale, changed.scale)
     }
+
+    @Test
+    fun invalidOptionsFailAtConstruction() {
+        assertFailsWith<IllegalArgumentException> { EditorOptions(tabSize = 0) }
+        assertFailsWith<IllegalArgumentException> { EditorOptions(scale = Float.NaN) }
+        assertFailsWith<IllegalArgumentException> { EditorOptions(scale = 0f) }
+        assertFailsWith<IllegalArgumentException> { EditorOptions(touchSlop = -1f) }
+        assertFailsWith<IllegalArgumentException> { EditorOptions(longPressMs = -1) }
+        assertFailsWith<IllegalArgumentException> {
+            EditorOptions(flingMinVelocity = 100f, flingMaxVelocity = 50f)
+        }
+    }
+
+    @Test
+    fun wireOrdinalsArePinned() {
+        // Ordinals cross to the compiled core (style ids are
+        // TokenKind.ordinal + 1); reordering any of these silently
+        // recolors or misdispatches. Append, never reorder.
+        assertEquals(
+            listOf(
+                "KEYWORD", "STRING", "NUMBER", "COMMENT", "TYPE", "PLAIN",
+                "FUNCTION", "PROPERTY", "ANNOTATION", "OPERATOR", "PUNCTUATION",
+                "TAG", "ATTRIBUTE", "CONSTANT", "PREPROCESSOR",
+                "PARAMETER", "VARIABLE", "INVALID",
+            ),
+            TokenKind.entries.map { it.name },
+        )
+        assertEquals(listOf("SYNTAX", "SEMANTIC", "OVERLAY"), SpanLayer.entries.map { it.name })
+        assertEquals(listOf("TOP", "CENTER", "BOTTOM"), GotoBehavior.entries.map { it.name })
+        assertEquals(
+            listOf("ERROR", "WARNING", "INFO", "HINT"),
+            DiagnosticSeverity.entries.map { it.name },
+        )
+        assertEquals(
+            listOf("TEXT", "READ", "WRITE"),
+            DocumentHighlightKind.entries.map { it.name },
+        )
+        assertEquals(listOf("NONE", "CHAR_BREAK", "WORD_BREAK"), WrapMode.entries.map { it.name })
+        assertEquals(listOf("AUTO", "ALWAYS", "HIDDEN"), FoldArrowMode.entries.map { it.name })
+        assertEquals(
+            listOf("NONE", "BOUNDARY", "SELECTION", "TRAILING", "ALL"),
+            WhitespaceMode.entries.map { it.name },
+        )
+    }
 }

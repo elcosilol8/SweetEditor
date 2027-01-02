@@ -517,7 +517,7 @@ public fun encodeEditorRenderColors(
  */
 public fun encodeSearchRequest(
     pattern: String,
-    caseSensitive: Boolean = false,
+    caseSensitive: Boolean = true,
     wholeWord: Boolean = false,
     useRegex: Boolean = false,
     wrapAround: Boolean = true,

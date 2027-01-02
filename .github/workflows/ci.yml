@@ -24,6 +24,8 @@ jobs:
           test -f external/SweetEditor/LICENSE || test -f external/SweetEditor/LICENSE.md
           grep -qi "MIT" external/SweetEditor/LICENSE*
           test -f LICENSE && test -f NOTICE
+      - name: Grammar Gradle plugin tests
+        run: ./gradlew -p build-logic :sweeteditor-grammar-gradle-plugin:test --stacktrace
       - name: JVM tests (all modules)
         run: ./gradlew :sweeteditor-core:jvmTest :sweeteditor-compose:jvmTest :sweeteditor-native:jvmTest :sweeteditor-syntax:jvmTest :sweeteditor-textmate:jvmTest :sample:compileKotlinJvm --stacktrace
       # Real offscreen capture of SweetEditorView (ImageComposeScene in

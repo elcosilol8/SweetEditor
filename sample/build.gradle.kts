@@ -1,4 +1,13 @@
-plugins { alias(libs.plugins.kotlin.multiplatform); alias(libs.plugins.android.kmp.library); alias(libs.plugins.compose.multiplatform); alias(libs.plugins.compose.compiler) }
+plugins { alias(libs.plugins.kotlin.multiplatform); alias(libs.plugins.android.kmp.library); alias(libs.plugins.compose.multiplatform); alias(libs.plugins.compose.compiler); id("dev.rotalexdev.sweeteditor.grammars") }
+
+// Grammar automation: validates the sample's TextMate grammar and
+// lexer manifest at build time and generates the typed registry
+// compiled into jvmMain. Concrete tasks only, no conventions.
+sweetEditorGrammars {
+    textMateGrammars.from(fileTree("grammars") { include("**/*.json") })
+    lexerDefinitions.from(files("lexers.json"))
+    registryPackage.set("io.github.rotalexdev.sweeteditor.sample.generated")
+}
 kotlin {
     explicitApi()
     jvm()

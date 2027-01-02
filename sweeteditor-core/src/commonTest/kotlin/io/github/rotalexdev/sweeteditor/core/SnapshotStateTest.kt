@@ -68,11 +68,9 @@ class SnapshotStateTest {
     }
 
     @Test
-    fun extraCursorsAreDecorations() {
+    fun scrollLineTracksLastGoto() {
         val s = SweetEditorState(EditorDocument("ab\ncd"))
-        s.addCursorAt(1, 1)
-        assertEquals(listOf(Cursor(1, 1)), s.extraCursors)
-        s.clearExtraCursors()
-        assertEquals(emptyList(), s.extraCursors)
+        s.requestGoto(1, 1)
+        assertEquals(1, s.scrollLine)
     }
 }

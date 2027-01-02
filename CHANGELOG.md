@@ -1,5 +1,25 @@
 # Changelog
 ## Unreleased
+- Grammar Gradle plugin (`dev.rotalexdev.sweeteditor.grammars`, in
+  build-logic beside the JNI plugin): concrete tasks, no conventions.
+  `validateTextMateGrammars` and `validateLexerDefinitions` fail the
+  build early on invalid host grammars/manifests (same rejected
+  Oniguruma constructs as the runtime), `generateGrammarRegistry`
+  emits a typed Kotlin registry plus grammar resources; the sample
+  wires its SweetScript grammar and lexer manifest through it.
+- Multi-line parameter lists classify parameters on continuation
+  lines in both lexer families (depth carried in lexer state;
+  nested default-value calls stay variables), including primary
+  constructors and records.
+- API audit round 2: removed inert `SyntaxHighlighter.theme` (the
+  highlighter is color-free; `SyntaxTheme` remains the non-Compose
+  ARGB palette), write-only `SweetEditorState.extraCursors` /
+  `imeComposition`, and the dead `DefaultCompletionPopup` shim.
+  Search is case-sensitive by default on every surface
+  (`NativeEditorSession.search` / `encodeSearchRequest` flipped to
+  match state and `SearchOptions`). `EditorOptions` validates its
+  numeric fields at construction; wire ordinals are pinned by test
+  and `api/sweeteditor.api` lists the batch encoders it missed.
 - Semantic scope precision: new `TokenKind.PARAMETER` / `VARIABLE` /
   `INVALID` (appended, ordinals stable) with theme colors; TextMate
   mapping distinguishes parameters, variables, properties, function

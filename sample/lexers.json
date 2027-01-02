@@ -1,0 +1,1 @@
+{"lexers":[{"extensions":["kt","kts"],"id":"kotlin","keywords":["fun","val","var","class","object","interface","return","if","else","when"]},{"extensions":["py","pyi"],"id":"python","keywords":["def","class","return","if","else","for","while","import","from"]},{"extensions":["rs"],"id":"rust","keywords":["fn","let","mut","struct","enum","impl","trait","match","return"]}]}

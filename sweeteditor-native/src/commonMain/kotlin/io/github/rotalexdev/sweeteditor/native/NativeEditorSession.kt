@@ -283,7 +283,7 @@ public interface NativeEditorSession : AutoCloseable {
     /** Starts/replaces core search; matches highlight in the render model. */
     public fun search(
         pattern: String,
-        caseSensitive: Boolean = false,
+        caseSensitive: Boolean = true,
         wholeWord: Boolean = false,
         useRegex: Boolean = false,
     ) {
@@ -340,7 +340,8 @@ public interface NativeEditorSession : AutoCloseable {
     override fun close()
 }
 
-/** Core search operations dispatched by [NativeEditorSession.searchAction]. */
+/** Core search operations dispatched by [NativeEditorSession.searchAction];
+ * ordinals are the core's wire values, so never reorder. */
 public enum class SearchActionKind {
     SEARCH,
     FIND_NEXT,
@@ -387,6 +388,7 @@ public enum class DecorationBatchKind {
  * 0=NONE 1=KEEP_INDENT, current line 0=BACKGROUND 1=BORDER 2=NONE,
  * booleans as 0/1, tab size as spaces per stop. Prefer [applyOptions]
  * with typed [EditorOptions] fields over driving kinds directly.
+ * Ordinals are the core's wire values, so never reorder.
  */
 public enum class EditorOptionKind {
     WRAP_MODE,

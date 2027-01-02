@@ -161,7 +161,6 @@ as pure helpers.
 ```kotlin
 val provider = syntaxHighlighter {
     language(SyntaxLanguage.KOTLIN)   // default when document has no languageId
-    theme(SyntaxTheme.Dark)          // or Light, or syntaxTheme(base) { color(...) }
 }.provider()
 
 SweetEditorView(state = state, syntaxProvider = provider, theme = theme)
@@ -185,7 +184,9 @@ output is asserted equal to a from-scratch highlight.
 ## Themes
 
 `SyntaxTheme.Dark` (on `#0A1128`) and `SyntaxTheme.Light` presets with
-ARGB colors per `TokenKind`, plus a `syntaxTheme(base) { ... }` DSL.
+ARGB colors per `TokenKind`, plus a `syntaxTheme(base) { ... }` DSL,
+for non-Compose hosts registering style colors with the core. The
+highlighter itself is color-free: spans carry kinds only.
 In Compose, `SweetEditorTheme` carries matching fields for every kind
 and `SweetEditorTheme.fromColorScheme(...)` maps Material 3 roles, so
 the editor follows the app's light/dark/dynamic color.

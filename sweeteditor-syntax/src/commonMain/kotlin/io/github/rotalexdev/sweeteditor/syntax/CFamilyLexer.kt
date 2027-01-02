@@ -41,6 +41,12 @@ internal class CFamilyLexer private constructor(
         var state = start
         var i = 0
         val n = line.length
+        val params = ParamTracker(start.paramDepth)
+        fun carried(
+            mode: LexState.Mode = LexState.Mode.NORMAL,
+            depth: Int = 0,
+            marker: String = "",
+        ): LexState = LexState(mode, depth, marker, paramDepth = params.depth)
 
         // Cross-line modes first: consume until the mode closes.
         when (state.mode) {
@@ -49,9 +55,9 @@ internal class CFamilyLexer private constructor(
                 sink.add(0, close.end, TokenKind.COMMENT)
                 i = close.end
                 state = if (close.depth > 0) {
-                    LexState(LexState.Mode.BLOCK_COMMENT, close.depth)
+                    carried(LexState.Mode.BLOCK_COMMENT, close.depth)
                 } else {
-                    LexState.Initial
+                    carried()
                 }
                 if (i >= n) return LineResult(sink.build(), state)
             }
@@ -70,7 +76,7 @@ internal class CFamilyLexer private constructor(
                 }
                 sink.add(0, at + terminator.length, TokenKind.STRING)
                 i = at + terminator.length
-                state = LexState.Initial
+                state = carried()
             }
             else -> Unit
         }
@@ -82,7 +88,7 @@ internal class CFamilyLexer private constructor(
             if (trimmed.startsWith("#")) {
                 val hash = line.indexOf('#')
                 sink.add(hash, n, TokenKind.PREPROCESSOR)
-                return LineResult(sink.build(), LexState.Initial)
+                return LineResult(sink.build(), carried())
             }
         }
 
@@ -102,7 +108,7 @@ internal class CFamilyLexer private constructor(
                     if (close.depth > 0) {
                         return LineResult(
                             sink.build(),
-                            LexState(LexState.Mode.BLOCK_COMMENT, close.depth),
+                            carried(LexState.Mode.BLOCK_COMMENT, close.depth),
                         )
                     }
                 }
@@ -111,7 +117,7 @@ internal class CFamilyLexer private constructor(
                     if (end < 0) {
                         return LineResult(
                             sink.build(),
-                            LexState(LexState.Mode.TEXT_BLOCK, marker = "/$"),
+                            carried(LexState.Mode.TEXT_BLOCK, marker = "/$"),
                         )
                     }
                     i = end
@@ -122,7 +128,7 @@ internal class CFamilyLexer private constructor(
                     if (end < 0) {
                         return LineResult(
                             sink.build(),
-                            LexState(LexState.Mode.TEXT_BLOCK, marker = "/"),
+                            carried(LexState.Mode.TEXT_BLOCK, marker = "/"),
                         )
                     }
                     i = end
@@ -132,7 +138,7 @@ internal class CFamilyLexer private constructor(
                     val at = line.indexOf("'''", i + 3)
                     if (at < 0) {
                         sink.add(i, n, TokenKind.STRING)
-                        return LineResult(sink.build(), LexState(LexState.Mode.TEXT_BLOCK, marker = "'''"))
+                        return LineResult(sink.build(), carried(LexState.Mode.TEXT_BLOCK, marker = "'''"))
                     }
                     sink.add(i, at + 3, TokenKind.STRING)
                     i = at + 3
@@ -146,7 +152,7 @@ internal class CFamilyLexer private constructor(
                         if (end < 0) {
                             return LineResult(
                                 sink.build(),
-                                LexState(LexState.Mode.TEXT_BLOCK, marker = "\"\"\""),
+                                carried(LexState.Mode.TEXT_BLOCK, marker = "\"\"\""),
                             )
                         }
                         i = end
@@ -154,7 +160,7 @@ internal class CFamilyLexer private constructor(
                         val at = line.indexOf("\"\"\"", i + 3)
                         if (at < 0) {
                             sink.add(i, n, TokenKind.STRING)
-                            return LineResult(sink.build(), LexState(LexState.Mode.TEXT_BLOCK))
+                            return LineResult(sink.build(), carried(LexState.Mode.TEXT_BLOCK))
                         }
                         sink.add(i, at + 3, TokenKind.STRING)
                         i = at + 3
@@ -171,13 +177,14 @@ internal class CFamilyLexer private constructor(
                             sink.add(i, n, TokenKind.STRING)
                             return LineResult(
                                 sink.build(),
-                                LexState(LexState.Mode.RAW_STRING, marker = delim),
+                                carried(LexState.Mode.RAW_STRING, marker = delim),
                             )
                         }
                         sink.add(i, at + terminator.length, TokenKind.STRING)
                         i = at + terminator.length
                     } else {
-                        i = lexIdent(line, i, sink, prevSignificant).also { prevSignificant = it.second }.first
+                        i = lexIdent(line, i, sink, prevSignificant, params.inParams)
+                            .also { prevSignificant = it.second; params.word(it.second) }.first
                     }
                 }
                 stringInterpolatorPrefixes.isNotEmpty() && c.isLetter() &&
@@ -191,7 +198,7 @@ internal class CFamilyLexer private constructor(
                         if (end < 0) {
                             return LineResult(
                                 sink.build(),
-                                LexState(LexState.Mode.TEXT_BLOCK, marker = "\"\"\""),
+                                carried(LexState.Mode.TEXT_BLOCK, marker = "\"\"\""),
                             )
                         }
                         i = end
@@ -262,12 +269,14 @@ internal class CFamilyLexer private constructor(
                     i = j
                 }
                 c.isIdentStart() -> {
-                    val (next, word) = lexIdent(line, i, sink, prevSignificant)
+                    val (next, word) = lexIdent(line, i, sink, prevSignificant, params.inParams)
+                    params.word(word)
                     prevSignificant = word
                     i = next
                 }
                 c in "{}()[];,." -> {
                     sink.add(i, i + 1, TokenKind.PUNCTUATION)
+                    params.punct(c)
                     prevSignificant = c.toString()
                     i++
                 }
@@ -281,7 +290,7 @@ internal class CFamilyLexer private constructor(
                 }
             }
         }
-        return LineResult(sink.build(), LexState.Initial)
+        return LineResult(sink.build(), carried())
     }
 
     private data class CommentClose(val end: Int, val depth: Int)
@@ -525,6 +534,7 @@ internal class CFamilyLexer private constructor(
         start: Int,
         sink: SpanSink,
         prevSignificant: String,
+        inParams: Boolean = false,
     ): Pair<Int, String> {
         var j = start
         while (j < line.length && line[j].isIdentPart()) j++
@@ -544,9 +554,16 @@ internal class CFamilyLexer private constructor(
             next == '(' -> TokenKind.FUNCTION
             word.first().isUpperCase() -> TokenKind.TYPE
             prevSignificant in DECLARERS -> TokenKind.FUNCTION
+            // `val name: String` in a constructor list is a parameter
+            // that is also a property; parameter wins inside the list.
+            prevSignificant in VARIABLE_DECLARERS && inParams -> TokenKind.PARAMETER
             prevSignificant in VARIABLE_DECLARERS -> TokenKind.VARIABLE
             (prevSignificant == "(" || prevSignificant == ",") &&
-                isParameterContext(line, start) -> TokenKind.PARAMETER
+                (inParams || isParameterContext(line, start)) -> TokenKind.PARAMETER
+            // First token of a continuation line inside the list:
+            // parameter shape only (`name:`, `name,`, `name =`, `name)`),
+            // never a bare expression continuation.
+            prevSignificant.isEmpty() && inParams && next in ":,=)" -> TokenKind.PARAMETER
             else -> TokenKind.VARIABLE
         }
         sink.add(start, j, kind)
