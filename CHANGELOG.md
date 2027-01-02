@@ -23,7 +23,12 @@
   HTTP errors, a blank/placeholder frame, or typing that does not edit
   through the compiled core session fail the job; screenshots upload
   as the `sweeteditor-web-smoke` artifact. Previously the web entry
-  points were only compile-verified.
+  points were only compile-verified — which hid a real bug the smoke
+  caught on its first run: the JS/Wasm loaders' literal
+  `require('fs')` / `import('node:fs')` made webpack fail the browser
+  bundle ("Can't resolve 'fs'"). The Node filesystem probe now loads
+  `node:fs` through the Function-constructor dynamic import, so
+  browser bundles build and Node probing is unchanged.
 - Capture test + sample on every target + migration guide: the
   screenshot test now renders the real `SweetEditorView` offscreen
   (`ImageComposeScene`, structural pixel assertions, PNG uploaded as

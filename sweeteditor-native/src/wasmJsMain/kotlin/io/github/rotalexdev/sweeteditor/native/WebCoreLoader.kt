@@ -79,11 +79,15 @@ private external fun callCoreFactory(namespace: JsAny): Promise<JsAny>
       const env = globalThis.process?.env?.SWEETEDITOR_C_ABI_JS;
       if (env) specifiers.push(env);
       try {
-        const fs = await import('node:fs');
+        // Function-constructor import: a literal import('node:fs')
+        // makes webpack fail the browser bundle ("Can't resolve
+        // 'fs'"), even though this branch never runs in a browser.
+        const dynImport = Function('s', 'return import(s)');
+        const fs = await dynImport('node:fs');
         const starts = [];
         if (globalThis.process?.cwd) starts.push(process.cwd());
         try {
-          const url = await import('node:url');
+          const url = await dynImport('node:url');
           starts.push(url.fileURLToPath(new URL('.', import.meta.url)));
         } catch {}
         for (const start of starts) {

@@ -58,7 +58,7 @@ private suspend fun awaitJsPromise(promise: dynamic): dynamic =
  * working directory and this file's directory, then plain relative
  * specifiers for browser bundles serving the resource next to the JS.
  */
-private fun candidateSpecifiers(): List<String> {
+private suspend fun candidateSpecifiers(): List<String> {
     val result = linkedSetOf<String>()
     val envOverride = js(
         "typeof process !== 'undefined' && process.env " +
@@ -66,7 +66,23 @@ private fun candidateSpecifiers(): List<String> {
     ) as? String
     if (!envOverride.isNullOrBlank()) result += envOverride
 
-    val fs: dynamic = js("typeof require !== 'undefined' ? require('fs') : undefined")
+    // Node-only filesystem probe. `node:fs` is loaded through the same
+    // Function-constructor dynamic import as the core module: a literal
+    // require('fs') here makes webpack fail the browser bundle with
+    // "Can't resolve 'fs'" (found by the served-sample CI smoke), even
+    // though the branch never runs in a browser.
+    val isNode = js(
+        "typeof process !== 'undefined' && !!(process.versions && process.versions.node)",
+    ) as Boolean
+    val fs: dynamic = if (isNode) {
+        try {
+            awaitJsPromise(dynamicImport("node:fs"))
+        } catch (_: Throwable) {
+            null
+        }
+    } else {
+        null
+    }
     if (fs != null) {
         val starts = mutableListOf<String>()
         val cwd = js(
