@@ -234,6 +234,7 @@ public fun SweetEditorView(
     completionProvider: CompletionProvider? = null,
     syntaxProvider: SyntaxProvider? = BasicSyntaxProvider,
     foldProvider: FoldProvider? = BraceFoldProvider,
+    initialFoldedLines: Set<Int> = emptySet(),
     structureProvider: StructureProvider? = null,
     outlineProvider: OutlineProvider? = null,
     stickyScroll: Boolean = true,
@@ -265,7 +266,7 @@ public fun SweetEditorView(
     val focusRequester = remember { FocusRequester() }
     fun bump() { tick++ }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
-    var foldedStarts by remember(state) { mutableStateOf<Set<Int>>(emptySet()) }
+    var foldedStarts by remember(state) { mutableStateOf(initialFoldedLines) }
     var dragAnchor by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val effectiveEditable = editable && !state.readOnly
     var searchVisible by remember { mutableStateOf(false) }

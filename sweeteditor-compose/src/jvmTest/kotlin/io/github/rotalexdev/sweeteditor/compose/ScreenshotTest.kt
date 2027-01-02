@@ -114,4 +114,68 @@ class ScreenshotTest {
             scene.close()
         }
     }
+
+    /**
+     * Folding before/after: same document expanded vs with the
+     * function body collapsed from the gutter chevron state. The
+     * collapsed capture must differ and show fewer bright (text)
+     * pixels; both PNGs land in build/captures for inspection.
+     */
+    @Test
+    fun foldingCaptureBeforeAfter() {
+        fun capture(folded: Set<Int>, name: String): IntArray {
+            val state = SweetEditorState(
+                EditorDocument(
+                    """
+                    fun greet(name: String) {
+                        val message = "Hello, " + name
+                        println(message)
+                        return message
+                    }
+                    fun main() {
+                        println(greet("sweet"))
+                    }
+                    """.trimIndent(),
+                    "kotlin",
+                ),
+            )
+            val scene = ImageComposeScene(900, 520, Density(1f)) {
+                MaterialTheme {
+                    Surface(modifier = Modifier.fillMaxSize()) {
+                        SweetEditorView(
+                            state = state,
+                            modifier = Modifier.fillMaxSize(),
+                            editable = true,
+                            initialFoldedLines = folded,
+                        )
+                    }
+                }
+            }
+            try {
+                scene.render()
+                Thread.sleep(300)
+                val png = scene.render().encodeToData(EncodedImageFormat.PNG)?.bytes
+                assertTrue(png != null && png.size > 4_000, "$name PNG too small")
+                val file = File("build/captures/$name.png").apply { parentFile.mkdirs() }
+                file.writeBytes(png)
+                val decoded = ImageIO.read(ByteArrayInputStream(png))
+                return decoded.getRGB(0, 0, 900, 520, null, 0, 900)
+            } finally {
+                scene.close()
+            }
+        }
+        val expanded = capture(emptySet(), "fold-expanded")
+        val collapsed = capture(setOf(0), "fold-collapsed")
+        fun bright(pixels: IntArray) = pixels.count { pixel ->
+            val r = (pixel shr 16) and 0xFF
+            val g = (pixel shr 8) and 0xFF
+            val b = pixel and 0xFF
+            r + g + b > 420
+        }
+        assertTrue(!expanded.contentEquals(collapsed), "folding changed nothing on screen")
+        assertTrue(
+            bright(collapsed) < bright(expanded),
+            "collapsed should hide body text: ${bright(collapsed)} vs ${bright(expanded)}",
+        )
+    }
 }
