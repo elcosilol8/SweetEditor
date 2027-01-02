@@ -1,6 +1,5 @@
 package io.github.rotalexdev.sweeteditor.compose
 
-import androidx.annotation.Keep
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -19,9 +18,10 @@ import io.github.rotalexdev.sweeteditor.native.NativeTextMeasurer
  * Why: the core owns layout, so it must measure with the exact font the
  * Canvas draws with; any other metrics would misplace every run.
  */
-// @Keep: the native core resolves these measurer callbacks by name
-// (GetMethodID); renaming breaks minified consumers.
-@Keep
+// Keep-name note: the native core resolves these measurer callbacks
+// by name (GetMethodID); consumer-rules.pro in this module ships the
+// keep rule in the AAR so minified consumers do not rename it. (No
+// @Keep here: androidx.annotation is not available on JS/Wasm.)
 internal class ComposeNativeMeasurer(
     private val measurer: TextMeasurer,
     private val baseStyle: TextStyle,
