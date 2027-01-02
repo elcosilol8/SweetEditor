@@ -372,26 +372,38 @@ public fun SweetEditorView(
     // Live glyph mapping for the measurer: the session (and its
     // measurer) outlives recompositions, so it reads through this.
     val currentGutterGlyphs by rememberUpdatedState(gutterGlyphs)
-    val sessionState: Pair<NativeEditorSession?, String?>? = remember(state, coreReady) {
-        if (!coreReady) {
-            null
-        } else {
-            try {
-                val created = createNativeEditorSession(
-                    state.document.text,
-                    ComposeNativeMeasurer(measurer, style) { currentGutterGlyphs },
-                    state.options,
-                )
-                if (created == null) {
-                    null to "compiled core session unavailable on this target"
-                } else {
-                    created to null
+    // Create-time options are baked into the core session payload,
+    // so changing one recreates the session (text/cursor survive via
+    // state sync; undo history does not) instead of being silently
+    // ignored until the host rebuilds the whole editor.
+    val createTimeOptions = with(state.options) {
+        listOf(
+            touchSlop, doubleTapTimeoutMs, longPressMs, flingFriction,
+            flingMinVelocity, flingMaxVelocity, maxUndoStackSize,
+            keyChordTimeoutMs, revealSelectionEndOnSelectAll,
+        )
+    }
+    val sessionState: Pair<NativeEditorSession?, String?>? =
+        remember(state, coreReady, createTimeOptions) {
+            if (!coreReady) {
+                null
+            } else {
+                try {
+                    val created = createNativeEditorSession(
+                        state.document.text,
+                        ComposeNativeMeasurer(measurer, style) { currentGutterGlyphs },
+                        state.options,
+                    )
+                    if (created == null) {
+                        null to "compiled core session unavailable on this target"
+                    } else {
+                        created to null
+                    }
+                } catch (t: Throwable) {
+                    null to (t.message ?: t::class.simpleName ?: "unknown error")
                 }
-            } catch (t: Throwable) {
-                null to (t.message ?: t::class.simpleName ?: "unknown error")
             }
         }
-    }
     val session = sessionState?.first
     // Initial folds ride the collapsed flag in setFoldRegions (see
     // coreModel below); toggleFold would re-expand them.

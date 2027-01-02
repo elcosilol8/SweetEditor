@@ -122,3 +122,28 @@ internal class SpanSink(private val lineIndex: Int) {
 internal fun Char.isIdentStart(): Boolean = isLetter() || this == '_' || this == '$'
 
 internal fun Char.isIdentPart(): Boolean = isLetterOrDigit() || this == '_' || this == '$'
+
+private val PARAMETER_DECLARERS = listOf(
+    "fun ", "func ", "function ", "def ", "fn ", "constructor(",
+)
+
+/**
+ * True when the identifier at [start] sits in a declaration parameter
+ * list on this line: a declarer keyword precedes it, its parameter
+ * parenthesis is still open, and no body brace intervenes. This is
+ * what keeps call arguments (`f(name)`) variables while declaration
+ * parameters (`fun f(name: String)`, `def f(name)`) are parameters,
+ * without a parser. Multi-line parameter lists after the first line
+ * are not claimed.
+ */
+internal fun isParameterContext(line: String, start: Int): Boolean {
+    val prefix = line.substring(0, start)
+    val declarer = PARAMETER_DECLARERS
+        .map { prefix.lastIndexOf(it) }
+        .maxOrNull() ?: -1
+    if (declarer < 0) return false
+    val open = prefix.indexOf('(', declarer)
+    if (open < 0) return false
+    val between = prefix.substring(open)
+    return ')' !in between && '{' !in between
+}

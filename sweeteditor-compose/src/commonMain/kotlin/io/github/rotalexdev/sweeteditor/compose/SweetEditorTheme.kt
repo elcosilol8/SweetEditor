@@ -31,6 +31,8 @@ public data class SweetEditorTheme(
     val punctuation: Color = Color(0xFF9AA5B1), val tag: Color = Color(0xFFFF7A93),
     val attribute: Color = Color(0xFFFFCB6B), val constant: Color = Color(0xFFF78C6C),
     val preprocessor: Color = Color(0xFFC792EA),
+    val parameter: Color = Color(0xFFFFCB6B), val variable: Color = Color(0xFFF8F9FA),
+    val invalid: Color = Color(0xFFFF5370),
 ) {
     /** Color registered with the core for syntax spans of [kind]. */
     public fun color(kind: TokenKind): Color = when (kind) {
@@ -49,6 +51,9 @@ public data class SweetEditorTheme(
         TokenKind.ATTRIBUTE -> attribute
         TokenKind.CONSTANT -> constant
         TokenKind.PREPROCESSOR -> preprocessor
+        TokenKind.PARAMETER -> parameter
+        TokenKind.VARIABLE -> variable
+        TokenKind.INVALID -> invalid
     }
 
     public companion object {
@@ -92,6 +97,9 @@ public data class SweetEditorTheme(
                 attribute = colorScheme.onTertiaryContainer,
                 constant = colorScheme.error,
                 preprocessor = colorScheme.tertiary,
+                parameter = colorScheme.onTertiaryContainer,
+                variable = colorScheme.onSurface,
+                invalid = colorScheme.error,
             )
     }
 }

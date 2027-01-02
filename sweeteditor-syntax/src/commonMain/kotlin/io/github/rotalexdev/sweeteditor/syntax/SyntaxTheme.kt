@@ -51,6 +51,9 @@ public data class SyntaxTheme(
                 TokenKind.ATTRIBUTE to 0xFFFFCB6B.toInt(),
                 TokenKind.CONSTANT to 0xFFF78C6C.toInt(),
                 TokenKind.PREPROCESSOR to 0xFFC792EA.toInt(),
+                TokenKind.PARAMETER to 0xFFFFCB6B.toInt(),
+                TokenKind.VARIABLE to 0xFFF8F9FA.toInt(),
+                TokenKind.INVALID to 0xFFFF5370.toInt(),
             ),
         )
 
@@ -73,6 +76,9 @@ public data class SyntaxTheme(
                 TokenKind.ATTRIBUTE to 0xFFB45309.toInt(),
                 TokenKind.CONSTANT to 0xFFC2410C.toInt(),
                 TokenKind.PREPROCESSOR to 0xFF7C3AED.toInt(),
+                TokenKind.PARAMETER to 0xFFB45309.toInt(),
+                TokenKind.VARIABLE to 0xFF0A1128.toInt(),
+                TokenKind.INVALID to 0xFFB91C1C.toInt(),
             ),
         )
     }

@@ -1,5 +1,18 @@
 # Changelog
 ## Unreleased
+- Semantic scope precision: new `TokenKind.PARAMETER` / `VARIABLE` /
+  `INVALID` (appended, ordinals stable) with theme colors; TextMate
+  mapping distinguishes parameters, variables, properties, function
+  variables, invalid and definition punctuation; own lexers classify
+  declaration parameters and variables; document highlights are
+  scope-aware (sibling scopes and shadowing redeclarations stay
+  dark, member accesses never mix with bare references, WRITE only
+  on the exact declaration name).
+- Dead-API audit: removed unconsumed `EditorTextMeasurer` /
+  `MonospaceMeasurer`, `UnavailableNativeBridge` and the misleading
+  `SweetEditorDefaults` font constants; changing a create-time
+  `EditorOptions` field now recreates the view session instead of
+  being silently ignored.
 - Architecture gaps: `lineNumbers` is honored by the painter (was a
   dead host-side declaration) plus `relativeLineNumbers`;
   document highlights end to end (`DocumentHighlight` decorations

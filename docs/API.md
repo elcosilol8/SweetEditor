@@ -212,8 +212,7 @@ Hosts driving a session directly use `search(...)`,
 ## Options
 
 `EditorOptions` (immutable, copy to change; defaults in
-`SweetEditorDefaults.options`, plus `FONT_SIZE_SP` /
-`LINE_HEIGHT_MULTIPLIER`): `wrapMode` (`WrapMode`), `tabSize`,
+`SweetEditorDefaults.options`): `wrapMode` (`WrapMode`), `tabSize`,
 `insertSpaces`, `autoIndent`, `foldArrowMode` (`FoldArrowMode`),
 `gutterVisible`, `gutterSticky`, `lineNumbers`/`relativeLineNumbers` (painter-honored), `renderWhitespace`
 (`WhitespaceMode`), `renderLineBreaks`, `indentGuides`,
@@ -240,7 +239,9 @@ setters, on every target. Create-time fields (`touchSlop`,
 `flingMinVelocity`, `flingMaxVelocity`, `maxUndoStackSize`,
 `keyChordTimeoutMs`, `revealSelectionEndOnSelectAll`) are encoded
 into the `create_editor` payload when the session is created from
-`state.options`, so changing them needs a new session. `lineNumbers`,
+`state.options`; changing one recreates the view's session
+automatically (text/cursor survive via state sync, undo history
+does not) instead of being silently ignored. `lineNumbers`,
 `indentGuides` and `bracketMatching` have no core setter and remain
 host-side declarations (`bracketMatching` is read by
 `bracketMatch()`).
@@ -324,17 +325,14 @@ editor theme.
 
 ## Measurers
 
-Two distinct seams, do not confuse them:
-
-- `NativeTextMeasurer` (`sweeteditor-native`) is what the compiled core
-  actually measures with: `measureTextWidth(text, fontStyle)`,
-  `measureInlayHintWidth(text)`, `measureIconWidth(iconId)`,
-  `fontMetrics(): FloatArray`. The view supplies its own implementation
-  from Compose text measurement; hosts only implement it when driving a
-  session directly.
-- `EditorTextMeasurer` + `MonospaceMeasurer` (`sweeteditor-core`) are a
-  host/test utility surface. Nothing in the view or session consumes
-  them today.
+One seam: `NativeTextMeasurer` (`sweeteditor-native`) is what the
+compiled core actually measures with: `measureTextWidth(text,
+fontStyle)`, `measureInlayHintWidth(text)`,
+`measureIconWidth(iconId)`, `fontMetrics(): FloatArray`. The view
+supplies its own implementation from Compose text measurement;
+hosts only implement it when driving a session directly. (The
+former core-side `EditorTextMeasurer`/`MonospaceMeasurer` pair was
+removed in the dead-API audit: nothing consumed it.)
 
 ## Native session (`sweeteditor-native`)
 

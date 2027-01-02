@@ -206,6 +206,13 @@ class TextMateGrammarTest {
         assertEquals(TokenKind.TYPE, mapping.kindFor("support.type.builtin"))
         assertEquals(TokenKind.TAG, mapping.kindFor("entity.name.tag.html"))
         assertEquals(TokenKind.ATTRIBUTE, mapping.kindFor("entity.other.attribute-name.html"))
+        assertEquals(TokenKind.PARAMETER, mapping.kindFor("variable.parameter.kotlin"))
+        assertEquals(TokenKind.VARIABLE, mapping.kindFor("variable.other.readwrite"))
+        assertEquals(TokenKind.PROPERTY, mapping.kindFor("variable.other.property"))
+        assertEquals(TokenKind.FUNCTION, mapping.kindFor("variable.function"))
+        assertEquals(TokenKind.STRING, mapping.kindFor("punctuation.definition.string.begin"))
+        assertEquals(TokenKind.COMMENT, mapping.kindFor("punctuation.definition.comment"))
+        assertEquals(TokenKind.INVALID, mapping.kindFor("invalid.illegal"))
         assertNull(mapping.kindFor("meta.function.body"))
         assertNull(mapping.kindFor("source.kotlin"))
 

@@ -148,26 +148,6 @@ public object SweetEditorDefaults {
     /** The default [EditorOptions]; copy it to change anything. */
     public val options: EditorOptions = EditorOptions()
 
-    /** Default editor font size in sp, for hosts building their measurer. */
-    public const val FONT_SIZE_SP: Float = 14f
-
-    /** Default line-height multiplier over the font height, for hosts building their measurer. */
-    public const val LINE_HEIGHT_MULTIPLIER: Float = 1.45f
-}
-
-/** Injected text measurer (host font); width in px for [fontStyle] flags. */
-public interface EditorTextMeasurer {
-    /** Width of [text] in px drawn with [fontStyle] flags (0 = normal). */
-    public fun measureTextWidth(text: String, fontStyle: Int = 0): Float
-
-    /** Font ascent/descent in px as a pair: ascent above the baseline (negative), descent below it. */
-    public fun fontMetrics(): Pair<Float, Float>
-}
-
-/** Monospace approximation measurer for tests/headless use. */
-public class MonospaceMeasurer(private val charWidth: Float = 8.4f, private val ascent: Float = -11f, private val descent: Float = 3f) : EditorTextMeasurer {
-    override fun measureTextWidth(text: String, fontStyle: Int): Float = text.length * charWidth
-    override fun fontMetrics(): Pair<Float, Float> = ascent to descent
 }
 
 /** Search match range (UTF-16 offsets) in the document snapshot. */

@@ -33,6 +33,8 @@ class SyntaxGoldenTest {
         assertTrue(TokenKind.COMMENT to "// comment" in spans, spans.toString())
         assertTrue(TokenKind.ANNOTATION to "@Deprecated" in spans, spans.toString())
         assertTrue(TokenKind.FUNCTION to "greet" in spans, spans.toString())
+        assertTrue(TokenKind.PARAMETER to "name" in spans, spans.toString())
+        assertTrue(TokenKind.VARIABLE to "count" in spans, spans.toString())
         assertTrue(TokenKind.TYPE to "String" in spans, spans.toString())
         assertTrue(TokenKind.NUMBER to "42" in spans, spans.toString())
         assertTrue(spans.any { it.first == TokenKind.STRING && it.second.contains("Hi") }, spans.toString())

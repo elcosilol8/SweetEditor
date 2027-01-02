@@ -38,7 +38,10 @@ STRING, `constant.numeric` → NUMBER, `constant` → CONSTANT,
 `keyword`/`storage` → KEYWORD, `keyword.operator` → OPERATOR,
 `entity.name.type`/`support.type` → TYPE,
 `entity.name.function`/`support.function` → FUNCTION,
-`variable`/`property` → PROPERTY, `entity.name.tag` → TAG,
+`variable.parameter` → PARAMETER, `variable.other.property`/`property`
+→ PROPERTY, `variable` → VARIABLE, `invalid` → INVALID,
+`punctuation.definition.string` → STRING (definition punctuation
+inherits its construct), `entity.name.tag` → TAG,
 `entity.other.attribute-name` → ATTRIBUTE, `punctuation` →
 PUNCTUATION, annotation/preprocessor prefixes likewise. Unknown
 scopes (most `meta.*`, the root `source.*`) are transparent: the

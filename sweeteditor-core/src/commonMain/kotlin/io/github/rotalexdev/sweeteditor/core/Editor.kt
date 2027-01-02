@@ -22,6 +22,8 @@ public enum class TokenKind {
     // Appended after PLAIN so existing style-id ordinals never shift.
     FUNCTION, PROPERTY, ANNOTATION, OPERATOR, PUNCTUATION,
     TAG, ATTRIBUTE, CONSTANT, PREPROCESSOR,
+    // Appended for semantic precision; ordinals above never shift.
+    PARAMETER, VARIABLE, INVALID,
 }
 
 /** One syntax span on one line, fed to the compiled core as a decoration. */

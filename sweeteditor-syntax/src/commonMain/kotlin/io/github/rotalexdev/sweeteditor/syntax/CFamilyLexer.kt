@@ -544,13 +544,17 @@ internal class CFamilyLexer private constructor(
             next == '(' -> TokenKind.FUNCTION
             word.first().isUpperCase() -> TokenKind.TYPE
             prevSignificant in DECLARERS -> TokenKind.FUNCTION
-            else -> TokenKind.PLAIN
+            prevSignificant in VARIABLE_DECLARERS -> TokenKind.VARIABLE
+            (prevSignificant == "(" || prevSignificant == ",") &&
+                isParameterContext(line, start) -> TokenKind.PARAMETER
+            else -> TokenKind.VARIABLE
         }
         sink.add(start, j, kind)
         return j to word
     }
 
     companion object {
+        private val VARIABLE_DECLARERS = setOf("val", "var", "let", "const")
         private val DECLARERS = setOf(
             "fun", "func", "class", "interface", "object", "struct", "enum",
             "extension", "protocol", "actor", "mixin", "typedef", "def",

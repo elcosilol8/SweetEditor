@@ -38,4 +38,7 @@ audit). Do not read 14/14 as "100% done": bullets hide depth
 1. Device verification (Jessica's phone) for IME, folding chevron
    touch target, selection toolbar placement, context menu.
 2. Semantic accuracy beyond lexical classification (outline,
-   completion is host-provided by design).
+   completion is host-provided by design). Scope-aware document
+   highlights, parameter/variable/invalid token kinds and precise
+   TextMate scope mapping landed; type resolution remains out of
+   scope without a compiler/LSP.
