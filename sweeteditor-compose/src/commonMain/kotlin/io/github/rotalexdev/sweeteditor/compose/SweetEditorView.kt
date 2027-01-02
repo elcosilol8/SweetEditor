@@ -288,6 +288,14 @@ public fun SweetEditorView(
     var hoverDismissedAt by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     // Hand pointer while the mouse is over a clickable decoration.
     var hoverClickable by remember { mutableStateOf(false) }
+    // Gutter fold chevron under the mouse, emphasized in the paint.
+    var hoverFoldLine by remember { mutableStateOf<Int?>(null) }
+    // Ghost suggestions dismissed with Escape; host decorations are
+    // immutable snapshots, so dismissal is view-local until the host
+    // publishes a new snapshot without them.
+    var dismissedGhosts by remember(state) {
+        mutableStateOf<Set<io.github.rotalexdev.sweeteditor.core.GhostText>>(emptySet())
+    }
     var cursorBlinkOn by remember { mutableStateOf(true) }
     // Core animation scheduling: the last action result's flags/delay.
     // Nonzero flags keep the tick loop below alive; zero stops it.
@@ -667,7 +675,7 @@ public fun SweetEditorView(
     val coreModel = remember(
         session, tick, viewport, effectiveEditable, editorTheme, state.document,
         syntaxProvider, foldProvider,
-        foldedStarts, state.decorations, state.options,
+        foldedStarts, state.decorations, state.options, dismissedGhosts,
     ) {
         session?.let { s ->
             if (viewport.width > 0 && viewport.height > 0) s.setViewport(viewport.width, viewport.height)
@@ -692,7 +700,15 @@ public fun SweetEditorView(
             // not cover, so host spans win without going stale. A null
             // provider feeds nothing (and clears what a previous
             // provider fed, via the empty batch).
-            s.applyDecorations(state.decorations)
+            s.applyDecorations(
+                if (dismissedGhosts.isEmpty()) {
+                    state.decorations
+                } else {
+                    state.decorations.copy(
+                        ghostText = state.decorations.ghostText - dismissedGhosts,
+                    )
+                },
+            )
             val hostSyntaxLines = state.decorations.spans
                 .filter { it.layer == SpanLayer.SYNTAX }
                 .map { it.line }
@@ -1012,13 +1028,15 @@ public fun SweetEditorView(
                     Modifier.fillMaxSize()
                         .semantics {
                             contentDescription =
-                                if (effectiveEditable) {
-                                    "Code editor, line ${state.cursor.line + 1}, " +
-                                        "column ${state.cursor.col + 1}"
-                                } else {
-                                    "Code viewer, line ${state.cursor.line + 1}, " +
-                                        "column ${state.cursor.col + 1}"
-                                }
+                                (if (effectiveEditable) "Code editor" else "Code viewer") +
+                                    ", line ${state.cursor.line + 1}, " +
+                                    "column ${state.cursor.col + 1}" +
+                                    if (foldedStarts.isEmpty()) {
+                                        ""
+                                    } else {
+                                        ", ${foldedStarts.size} folded " +
+                                            if (foldedStarts.size == 1) "region" else "regions"
+                                    }
                         }
                         .pointerHoverIcon(
                             if (hoverClickable) PointerIcon.Hand else PointerIcon.Text,
@@ -1128,6 +1146,30 @@ public fun SweetEditorView(
                                 syncNative(session)
                             }
                             val handled = when {
+                                // Android Studio fold toggle:
+                                // Ctrl/Cmd+Shift+- collapses the block
+                                // at the caret, + expands it.
+                                mod && event.isShiftPressed &&
+                                    (event.key == Key.Minus || event.key == Key.Equals) -> {
+                                    val folds = foldProvider?.folds(state.document)
+                                        ?: emptyList()
+                                    val start = foldStartAtLine(folds, state.cursor.line)
+                                    if (start != null) {
+                                        val collapse = event.key == Key.Minus
+                                        if (collapse != (start in foldedStarts)) {
+                                            foldedStarts = if (collapse) {
+                                                foldedStarts + start
+                                            } else {
+                                                foldedStarts - start
+                                            }
+                                            session.toggleFold(start)
+                                            syncNative(session)
+                                        }
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                }
                                 mod && event.key == Key.A -> { session.selectAll(); syncNative(session); true }
                                 mod && event.key == Key.C -> { state.copy(clipboard); true }
                                 mod && event.key == Key.X -> {
@@ -1146,7 +1188,32 @@ public fun SweetEditorView(
                                 event.key == Key.Enter || event.key == Key.NumPadEnter -> {
                                     session.insertText("\n"); syncNative(session); true
                                 }
-                                event.key == Key.Tab -> { session.insertText("    "); syncNative(session); true }
+                                event.key == Key.Tab -> {
+                                    // Inline suggestion at the caret wins
+                                    // over indentation: Tab accepts it.
+                                    val ghost = state.decorations.ghostText.firstOrNull {
+                                        it.line == state.cursor.line &&
+                                            it.col == state.cursor.col &&
+                                            it !in dismissedGhosts
+                                    }
+                                    if (ghost != null) {
+                                        dismissedGhosts = dismissedGhosts + ghost
+                                        session.insertText(ghost.text)
+                                    } else {
+                                        session.insertText("    ")
+                                    }
+                                    syncNative(session); true
+                                }
+                                event.key == Key.Escape &&
+                                    state.decorations.ghostText.any {
+                                        it.line == state.cursor.line && it !in dismissedGhosts
+                                    } -> {
+                                    dismissedGhosts = dismissedGhosts +
+                                        state.decorations.ghostText.filter {
+                                            it.line == state.cursor.line
+                                        }
+                                    true
+                                }
                                 mod && event.key == Key.DirectionLeft -> {
                                     val t = state.document.wordBoundaryBefore(state.cursor)
                                     moveTo(t.line, t.col); true
@@ -1221,6 +1288,7 @@ public fun SweetEditorView(
                                             change == null -> {
                                             hoverDiagnosticAt = null
                                             hoverClickable = false
+                                            hoverFoldLine = null
                                         }
                                         event.type == PointerEventType.Move &&
                                             change.type == PointerType.Mouse -> {
@@ -1244,7 +1312,14 @@ public fun SweetEditorView(
                                                     anchorY - rowHeightPx,
                                                 )
                                             }
-                                            hoverClickable = model != null &&
+                                            hoverFoldLine = model?.let {
+                                                foldMarkerAt(
+                                                    it, offset.x, offset.y,
+                                                    slopPx = 12f * density,
+                                                )?.logicalLine
+                                            }
+                                            hoverClickable = hoverFoldLine != null ||
+                                                (model != null &&
                                                 isOverClickableDecoration(
                                                     model,
                                                     state.decorations.codeLens,
@@ -1252,7 +1327,7 @@ public fun SweetEditorView(
                                                     offset.x,
                                                     offset.y,
                                                     lineHeight * density,
-                                                )
+                                                ))
                                         }
                                     }
                                 }
@@ -1377,9 +1452,8 @@ public fun SweetEditorView(
                                     } else {
                                         null
                                     }
-                                val marker = currentCoreModel?.foldMarkers?.firstOrNull { m ->
-                                    offset.x in (m.x - 12f)..(m.x + m.width + 12f) &&
-                                        offset.y in (m.y - 12f)..(m.y + m.height + 12f)
+                                val marker = currentCoreModel?.let {
+                                    foldMarkerAt(it, offset.x, offset.y, slopPx = 12f)
                                 }
                                 if (lens != null) {
                                     onCodeLensClick?.invoke(lens)
@@ -1548,6 +1622,7 @@ public fun SweetEditorView(
                             coreModel, measurer, style, editorTheme,
                             cursorVisible = cursorBlinkOn,
                             gutterGlyphs = gutterGlyphs,
+                            emphasizedFoldLine = hoverFoldLine ?: state.cursor.line,
                         )
                         // Magnifier: while a touch drag selects, a
                         // zoomed copy of the same core frame floats

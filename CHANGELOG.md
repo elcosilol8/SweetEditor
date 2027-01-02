@@ -1,5 +1,18 @@
 # Changelog
 ## Unreleased
+- TextMate registry: `TextMateGrammarRegistry` resolves external
+  includes (`source.other`, `source.other#name`) between
+  host-supplied grammars, including mutually-including pairs;
+  grammars register lazily by `scopeName`, `detect(fileName,
+  firstLine)` matches `fileTypes` then `firstLineMatch`, and
+  `foldingStartMarker`/`foldingStopMarker` drive
+  `grammar.foldProvider()`. Incremental edit path splices cached
+  spans instead of copying/flattening the document (50k-line file,
+  one-line edit: 396 ms -> 31 ms measured locally).
+- Folding affordance: gutter chevron emphasized on hover/caret
+  line with hand cursor, Ctrl/Cmd+Shift+-/+ collapses/expands the
+  block at the caret, folded-region count in the editor's
+  accessibility description.
 - Optional TextMate module `:sweeteditor-textmate`: own pure-Kotlin
   engine (no external TextMate/tree-sitter dependency, no bundled
   grammars — the host supplies grammar JSON and its license) loading

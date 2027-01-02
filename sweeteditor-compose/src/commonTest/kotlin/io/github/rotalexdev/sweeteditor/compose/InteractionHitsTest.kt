@@ -2,6 +2,8 @@ package io.github.rotalexdev.sweeteditor.compose
 
 import io.github.rotalexdev.sweeteditor.core.CodeLens
 import io.github.rotalexdev.sweeteditor.core.CoreCursor
+import io.github.rotalexdev.sweeteditor.core.CoreFoldMarker
+import io.github.rotalexdev.sweeteditor.core.FoldRange
 import io.github.rotalexdev.sweeteditor.core.CoreGutterIcon
 import io.github.rotalexdev.sweeteditor.core.CoreRenderModel
 import io.github.rotalexdev.sweeteditor.core.CoreScrollbar
@@ -48,6 +50,7 @@ private fun line(logicalLine: Int, kind: Int, runs: List<CoreVisualRun>) = CoreV
 private fun model(
     lines: List<CoreVisualLine>,
     gutterIcons: List<CoreGutterIcon> = emptyList(),
+    foldMarkers: List<CoreFoldMarker> = emptyList(),
 ): CoreRenderModel {
     val bar = CoreScrollbar(
         visible = false, alpha = 0f, thumbActive = false,
@@ -76,7 +79,7 @@ private fun model(
         guideSegments = emptyList(),
         maxGutterIcons = 1,
         gutterIcons = gutterIcons,
-        foldMarkers = emptyList(),
+        foldMarkers = foldMarkers,
         verticalScrollbar = bar,
         horizontalScrollbar = bar,
         gutterSticky = false,
@@ -178,5 +181,31 @@ class HoverClickableTest {
         assertEquals(3 to 100f, nearestRowAnchor(twoRows, 104f))
         assertEquals(4 to 120f, nearestRowAnchor(twoRows, 116f))
         assertNull(nearestRowAnchor(model(emptyList()), 10f))
+    }
+}
+
+class FoldMarkerAtTest {
+    // Chevron beside the brace line 4, gutter rect x=40..52, y=80..100.
+    private val marker = CoreFoldMarker(
+        logicalLine = 4, foldState = 1, x = 40f, y = 80f, width = 12f, height = 20f,
+    )
+    private val frame = model(emptyList(), foldMarkers = listOf(marker))
+
+    @Test
+    fun clickOnChevronHitsBlockLine() {
+        assertEquals(marker, foldMarkerAt(frame, 46f, 90f))
+        assertEquals(marker, foldMarkerAt(frame, 34f, 90f, slopPx = 12f))
+        assertNull(foldMarkerAt(frame, 70f, 90f, slopPx = 12f))
+        assertNull(foldMarkerAt(frame, 46f, 130f, slopPx = 12f))
+    }
+
+    @Test
+    fun keyboardTargetIsInnermostContainingRegion() {
+        val folds = listOf(FoldRange(0, 20), FoldRange(4, 12), FoldRange(6, 8))
+        assertEquals(6, foldStartAtLine(folds, 7))
+        assertEquals(4, foldStartAtLine(folds, 4))
+        assertEquals(0, foldStartAtLine(folds, 15))
+        assertNull(foldStartAtLine(folds, 21))
+        assertNull(foldStartAtLine(emptyList(), 0))
     }
 }

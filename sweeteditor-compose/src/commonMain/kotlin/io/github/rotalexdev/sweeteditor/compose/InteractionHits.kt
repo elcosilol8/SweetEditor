@@ -1,6 +1,7 @@
 package io.github.rotalexdev.sweeteditor.compose
 
 import io.github.rotalexdev.sweeteditor.core.CodeLens
+import io.github.rotalexdev.sweeteditor.core.CoreFoldMarker
 import io.github.rotalexdev.sweeteditor.core.CoreRenderModel
 import io.github.rotalexdev.sweeteditor.core.GutterIcon
 import kotlin.math.abs
@@ -116,3 +117,34 @@ internal fun nearestRowAnchor(model: CoreRenderModel, y: Float): Pair<Int, Float
         }
         line.logicalLine to anchor
     }
+
+/**
+ * The gutter fold marker whose core-resolved rectangle contains
+ * ([x], [y]) in viewport px, widened by [slopPx], or null. This is
+ * the Android Studio affordance: the chevron beside the brace line
+ * toggles the whole block. One helper for tap, hover emphasis and
+ * the hand cursor so all three agree on the target.
+ */
+internal fun foldMarkerAt(
+    model: CoreRenderModel,
+    x: Float,
+    y: Float,
+    slopPx: Float = 0f,
+): CoreFoldMarker? = model.foldMarkers.firstOrNull { marker ->
+    x in (marker.x - slopPx)..(marker.x + marker.width + slopPx) &&
+        y in (marker.y - slopPx)..(marker.y + marker.height + slopPx)
+}
+
+/**
+ * Start line of the innermost fold region containing [line]
+ * (starting on it counts), or null when the line folds nothing.
+ * Keyboard toggle target: collapse/expand acts on the block the
+ * caret is in, like Android Studio's Ctrl+Shift+-/+.
+ */
+internal fun foldStartAtLine(
+    folds: List<io.github.rotalexdev.sweeteditor.core.FoldRange>,
+    line: Int,
+): Int? = folds
+    .filter { line in it.startLine..it.endLine }
+    .maxByOrNull { it.startLine }
+    ?.startLine

@@ -153,6 +153,12 @@ public class TextMateIncrementalHighlighter(
     private var endStates: List<TmState> = emptyList()
     private var spansByLine: List<List<SyntaxSpan>> = emptyList()
 
+    /** Flattened spans of the last update, spliced instead of rebuilt. */
+    private var flatSpans: List<SyntaxSpan> = emptyList()
+
+    /** Start index of each line's spans inside [flatSpans], plus total. */
+    private var lineSpanOffsets: IntArray = intArrayOf(0)
+
     /** Lines actually lexed by the last [update] call. */
     public var lastUpdateLinesLexed: Int = 0
         private set
@@ -197,7 +203,14 @@ public class TextMateIncrementalHighlighter(
                 for (j in i until newLines.size) {
                     newStartStates += startStates[j - delta]
                     newEndStates += endStates[j - delta]
-                    newSpans += spansByLine[j - delta].map { it.copy(line = j) }
+                    // Same line numbers when delta == 0: reuse the
+                    // cached span lists instead of copying every span
+                    // below the edit (the old edit-path hot spot).
+                    newSpans += if (delta == 0) {
+                        spansByLine[j - delta]
+                    } else {
+                        spansByLine[j - delta].map { it.copy(line = j) }
+                    }
                 }
                 break
             }
@@ -209,12 +222,39 @@ public class TextMateIncrementalHighlighter(
             state = result.endState
             i++
         }
+        // Splice the flattened list: prefix and resynced suffix are
+        // reused, only the re-lexed region is new. Flattening every
+        // span on every keystroke was O(document) allocations.
+        val resyncLine = i
+        val oldResyncLine = resyncLine - delta
+        val spliced = ArrayList<SyntaxSpan>(
+            flatSpans.size + (newLines.size - oldLines.size).coerceAtLeast(0) * 8,
+        )
+        val prefixEnd = if (first < lineSpanOffsets.size) {
+            lineSpanOffsets[first]
+        } else {
+            flatSpans.size
+        }
+        spliced.addAll(flatSpans.subList(0, prefixEnd))
+        for (j in first until resyncLine) spliced.addAll(newSpans[j])
+        if (oldResyncLine in 0 until lineSpanOffsets.size) {
+            val suffix = flatSpans.subList(lineSpanOffsets[oldResyncLine], flatSpans.size)
+            if (delta == 0) {
+                spliced.addAll(suffix)
+            } else {
+                for (span in suffix) spliced += span.copy(line = span.line + delta)
+            }
+        }
+        val offsets = IntArray(newLines.size + 1)
+        for (j in newSpans.indices) offsets[j + 1] = offsets[j] + newSpans[j].size
         lines = newLines.toList()
         startStates = newStartStates
         endStates = newEndStates
         spansByLine = newSpans
+        flatSpans = spliced
+        lineSpanOffsets = offsets
         lastUpdateLinesLexed = lexed
-        return newSpans.flatten()
+        return spliced
     }
 }
 

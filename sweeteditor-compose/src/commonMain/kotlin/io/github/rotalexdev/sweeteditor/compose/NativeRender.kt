@@ -72,6 +72,7 @@ internal fun DrawScope.drawCoreRenderModel(
     theme: SweetEditorTheme,
     cursorVisible: Boolean = true,
     gutterGlyphs: Map<Int, String> = emptyMap(),
+    emphasizedFoldLine: Int? = null,
 ) {
     drawRect(theme.background)
     for (effect in model.rangeEffects) {
@@ -169,8 +170,26 @@ internal fun DrawScope.drawCoreRenderModel(
         }
     }
     for (marker in model.foldMarkers) {
+        // Chevron beside the brace line, always visible; the one
+        // under the mouse or on the caret line is emphasized with a
+        // filled pill and the cursor color, like Android Studio.
+        val emphasized = marker.logicalLine == emphasizedFoldLine
+        if (emphasized) {
+            drawRoundRect(
+                color = theme.gutter.copy(alpha = 0.25f),
+                topLeft = Offset(marker.x - 3f, marker.y - 1f),
+                size = Size(marker.width + 6f, marker.height + 2f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f, 4f),
+            )
+        }
         val glyph = if (marker.foldState == 2) ">" else "v"
-        val layout = measurer.measure(glyph, baseStyle.copy(color = theme.gutter))
+        val layout = measurer.measure(
+            glyph,
+            baseStyle.copy(
+                color = if (emphasized) theme.cursor else theme.gutter,
+                fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Normal,
+            ),
+        )
         drawText(layout, topLeft = Offset(marker.x, marker.y))
     }
     if (model.cursor.visible && cursorVisible) {

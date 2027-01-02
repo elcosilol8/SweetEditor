@@ -72,10 +72,20 @@ Mapping a prefix to `PLAIN` suppresses coloring explicitly.
 - Empty matches advance one character; an iteration/stack cap stops
   pathological grammars from hanging a line.
 
-Not supported, failing loudly at parse: external grammar includes
-(`include: "source.other"` — there is no grammar registry),
-`firstLineMatch` and folding markers (ignored; folding stays with
-the syntax module), and the regex constructs below.
+External includes resolve through `TextMateGrammarRegistry`:
+register host grammar JSON by `scopeName` (parsed lazily), then
+`include: "source.other"` embeds a whole grammar and
+`include: "source.other#name"` one repository entry of it.
+Mutually-including grammars (HTML <-> JS) resolve via a shell
+registered before patterns build. Without a registry, or with an
+unregistered scope, parse fails naming the missing scope.
+`registry.detect(fileName, firstLine)` matches declared
+`fileTypes` first, then `firstLineMatch` (shebangs).
+`foldingStartMarker`/`foldingStopMarker` pair as a stack in
+`grammar.foldRanges(lines)` / `grammar.foldProvider()`.
+
+Not supported, failing loudly at parse: the regex constructs
+below.
 
 ## Regex subset (Oniguruma → Kotlin)
 

@@ -34,24 +34,66 @@ public class TextMateGrammar internal constructor(
     /** File extensions the grammar declares (`fileTypes`), possibly empty. */
     public val fileTypes: List<String>,
     internal val builder: GrammarBuilder,
-    internal val rootPatterns: List<TmRule>,
 ) {
+    /**
+     * Root patterns, filled by the builder before parse returns.
+     * A grammar shell exists (and is visible to the registry) while
+     * it is still building so mutually-including grammars (HTML
+     * embedding JS, JS embedding HTML) can resolve each other;
+     * [isBuilt] is false only inside that window.
+     */
+    internal var rootPatterns: List<TmRule> = emptyList()
+    internal var isBuilt: Boolean = false
+
+    /** Compiled `firstLineMatch`, when declared. */
+    internal var firstLinePattern: CompiledPattern? = null
+
+    /** Compiled `foldingStartMarker` / `foldingStopMarker`, when declared. */
+    internal var foldingStartPattern: CompiledPattern? = null
+    internal var foldingStopPattern: CompiledPattern? = null
+
+    /**
+     * True when this grammar declares a `firstLineMatch` and it
+     * matches [line] (shebangs, `<?xml`, mode lines): how hosts
+     * detect a language when the file name says nothing.
+     */
+    public fun matchesFirstLine(line: String): Boolean =
+        firstLinePattern?.find(line, 0) != null
+
+    /** True when the grammar declares both folding markers. */
+    public val hasFoldingMarkers: Boolean
+        get() = foldingStartPattern != null && foldingStopPattern != null
+
     private var rootEntries: List<TmEntry>? = null
     private val endPatternCache = HashMap<String, CompiledPattern>()
 
-    /** Flattened candidate patterns at the root, computed once. */
-    internal fun entries(): List<TmEntry> =
-        rootEntries ?: builder.flatten(rootPatterns).also { rootEntries = it }
+    /**
+     * Flattened candidate patterns at the root, computed once. Not
+     * cached while an external include still points at a grammar
+     * that is mid-build (include cycle): the next call re-flattens.
+     */
+    internal fun entries(): List<TmEntry> {
+        rootEntries?.let { return it }
+        val flat = builder.flatten(rootPatterns)
+        if (builder.lastFlattenComplete) rootEntries = flat
+        return flat
+    }
 
     /** Flattened candidate patterns inside [rule], computed once per rule. */
-    internal fun entries(rule: TmRule): List<TmEntry> =
-        rule.entriesCache ?: builder.flatten(rule.patterns).also { rule.entriesCache = it }
+    internal fun entries(rule: TmRule): List<TmEntry> {
+        rule.entriesCache?.let { return it }
+        val flat = rule.owner.flatten(rule.patterns)
+        if (rule.owner.lastFlattenComplete) rule.entriesCache = flat
+        return flat
+    }
 
     /** Flattened candidate patterns inside a capture, computed once. */
-    internal fun entries(capture: TmCapture): List<TmEntry> =
-        capture.entriesCache ?: builder.flatten(capture.patterns).also {
-            capture.entriesCache = it
-        }
+    internal fun entries(capture: TmCapture): List<TmEntry> {
+        capture.entriesCache?.let { return it }
+        val flat = capture.owner.flatten(capture.patterns)
+        if (capture.owner.lastFlattenComplete) capture.entriesCache = flat
+        return flat
+    }
 
     /**
      * Compiled end/while pattern for [rule] after backreference
@@ -63,7 +105,7 @@ public class TextMateGrammar internal constructor(
         kind: String,
         resolvedSource: String,
     ): CompiledPattern {
-        val key = "${rule.id}|$kind|$resolvedSource"
+        val key = "${rule.owner.builderId}:${rule.id}|$kind|$resolvedSource"
         return endPatternCache.getOrPut(key) {
             CompiledPattern.compile(resolvedSource, "rule ${rule.name ?: rule.id} $kind")
         }
@@ -78,8 +120,20 @@ public class TextMateGrammar internal constructor(
          * registry), and regex constructs outside the supported
          * subset — never a silently degraded grammar.
          */
-        public fun parse(json: String): TextMateGrammar =
-            GrammarBuilder(parseJson(json)).build()
+        public fun parse(json: String): TextMateGrammar = parse(json, null)
+
+        /**
+         * Parses [json] resolving external includes
+         * (`include: "source.other"` or `"source.other#name"`)
+         * through [registry]. Without a registry, an external
+         * include fails at parse time naming the missing scope:
+         * silently dropping an embedded language would highlight
+         * it as plain text without anyone noticing.
+         */
+        public fun parse(
+            json: String,
+            registry: TextMateGrammarRegistry?,
+        ): TextMateGrammar = GrammarBuilder(parseJson(json), registry).build()
     }
 }
 
@@ -87,6 +141,7 @@ public class TextMateGrammar internal constructor(
 internal class TmCapture(
     val name: String?,
     val patterns: List<TmRule>,
+    val owner: GrammarBuilder,
 ) {
     var entriesCache: List<TmEntry>? = null
 }
@@ -96,8 +151,14 @@ internal sealed interface TmInclude {
     /** `#name`: a repository entry, resolved in [scopes] order. */
     class Repository(val name: String, val scopes: List<RepositoryScope>) : TmInclude
 
-    /** `$self` / `$base`: the grammar's root patterns. */
+    /** `$self` / `$base`: the owning grammar's root patterns. */
     object Self : TmInclude
+
+    /**
+     * `source.other` / `source.other#name`: another grammar from
+     * the registry, whole or one repository entry of it.
+     */
+    class External(val scopeName: String, val repositoryName: String?) : TmInclude
 }
 
 /**
@@ -119,6 +180,8 @@ internal class TmRule(
     val patterns: List<TmRule>,
     val applyEndPatternLast: Boolean,
     val include: TmInclude?,
+    /** Builder of the grammar this rule belongs to (external rules keep theirs). */
+    val owner: GrammarBuilder,
 ) {
     var entriesCache: List<TmEntry>? = null
 }
@@ -140,11 +203,24 @@ internal class RepositoryScope(
  * so every regex compiles (and every unsupported construct fails)
  * before the first document is highlighted.
  */
-internal class GrammarBuilder(private val root: JsonValue) {
+internal class GrammarBuilder(
+    private val root: JsonValue,
+    private val registry: TextMateGrammarRegistry?,
+) {
+    /** Unique per grammar: rule ids restart at 0 in every grammar. */
+    val builderId: Int = nextBuilderId++
+
     private var nextId: Int = 0
     private val allRules = ArrayList<TmRule>()
     private lateinit var rootPatterns: List<TmRule>
     private lateinit var rootScope: RepositoryScope
+
+    /**
+     * False after a flatten that skipped an external grammar still
+     * mid-build (include cycle); such results must not be cached.
+     */
+    var lastFlattenComplete: Boolean = true
+        private set
 
     fun build(): TextMateGrammar {
         val obj = root as? JsonValue.Obj
@@ -158,6 +234,22 @@ internal class GrammarBuilder(private val root: JsonValue) {
             },
             path = "repository",
         )
+        // Shell first, registered before building patterns, so a
+        // grammar that (transitively) includes this one resolves to
+        // the shell instead of recursing forever.
+        val grammar = TextMateGrammar(
+            name = obj.stringOrNull("name", "grammar"),
+            scopeName = obj.stringOrNull("scopeName", "grammar"),
+            fileTypes = obj.stringList("fileTypes", "grammar"),
+            builder = this,
+        )
+        grammar.firstLinePattern = obj.stringOrNull("firstLineMatch", "grammar")
+            ?.let { CompiledPattern.compile(it, "grammar.firstLineMatch") }
+        grammar.foldingStartPattern = obj.stringOrNull("foldingStartMarker", "grammar")
+            ?.let { CompiledPattern.compile(it, "grammar.foldingStartMarker") }
+        grammar.foldingStopPattern = obj.stringOrNull("foldingStopMarker", "grammar")
+            ?.let { CompiledPattern.compile(it, "grammar.foldingStopMarker") }
+        registry?.installShell(grammar)
         rootPatterns = buildPatterns(
             obj.entries["patterns"],
             listOf(rootScope),
@@ -178,14 +270,14 @@ internal class GrammarBuilder(private val root: JsonValue) {
             }
         }
         flatten(rootPatterns)
-        return TextMateGrammar(
-            name = obj.stringOrNull("name", "grammar"),
-            scopeName = obj.stringOrNull("scopeName", "grammar"),
-            fileTypes = obj.stringList("fileTypes", "grammar"),
-            builder = this,
-            rootPatterns = rootPatterns,
-        )
+        grammar.rootPatterns = rootPatterns
+        grammar.isBuilt = true
+        return grammar
     }
+
+    /** Repository rule of this grammar by name, for external `#name` includes. */
+    fun repositoryRule(name: String, context: String): TmRule =
+        resolveRepository(name, listOf(rootScope), context)
 
     /**
      * Expands includes and patterns-only containers into matchable
@@ -195,24 +287,54 @@ internal class GrammarBuilder(private val root: JsonValue) {
      * that expansion happens again per nesting level at lex time.
      */
     fun flatten(patterns: List<TmRule>): List<TmEntry> {
+        lastFlattenComplete = true
         val out = ArrayList<TmEntry>()
         flattenInto(patterns, emptyList(), HashSet(), out)
         return out
     }
 
-    private fun flattenInto(
+    private fun externalTargets(include: TmInclude.External): List<TmRule> {
+        val registry = registry ?: throw TextMateException(
+            "external include '${include.scopeName}' needs a " +
+                "TextMateGrammarRegistry; parse with one or register the grammar",
+        )
+        val grammar = registry.grammar(include.scopeName)
+            ?: throw TextMateException(
+                "external include '${include.scopeName}' is not in the registry",
+            )
+        if (!grammar.isBuilt) {
+            // Include cycle: the other grammar is still building.
+            // Defer: entries re-flatten once it is built; caching
+            // this partial result would lose the embedded language.
+            lastFlattenComplete = false
+            return emptyList()
+        }
+        val repositoryName = include.repositoryName
+        return if (repositoryName == null) {
+            grammar.rootPatterns
+        } else {
+            listOf(
+                grammar.builder.repositoryRule(
+                    repositoryName,
+                    "include ${include.scopeName}#$repositoryName",
+                ),
+            )
+        }
+    }
+
+    internal fun flattenInto(
         patterns: List<TmRule>,
         extraScopes: List<String>,
-        path: MutableSet<Int>,
+        path: MutableSet<TmRule>,
         out: MutableList<TmEntry>,
     ) {
         for (rule in patterns) {
             val include = rule.include
             when {
                 include != null -> {
-                    if (!path.add(rule.id)) continue
+                    if (!path.add(rule)) continue
                     val targets = when (include) {
-                        is TmInclude.Self -> rootPatterns
+                        is TmInclude.Self -> rule.owner.rootPatterns
                         is TmInclude.Repository -> listOf(
                             resolveRepository(
                                 include.name,
@@ -220,16 +342,21 @@ internal class GrammarBuilder(private val root: JsonValue) {
                                 "include #${include.name}",
                             ),
                         )
+                        is TmInclude.External -> externalTargets(include)
                     }
-                    flattenInto(targets, extraScopes, path, out)
-                    path.remove(rule.id)
+                    // External targets flatten under their own owner
+                    // so $self and repository scopes stay theirs.
+                    val targetOwner = targets.firstOrNull()?.owner ?: this
+                    targetOwner.flattenInto(targets, extraScopes, path, out)
+                    if (!targetOwner.lastFlattenComplete) lastFlattenComplete = false
+                    path.remove(rule)
                 }
                 rule.match == null && rule.begin == null -> {
-                    if (!path.add(rule.id)) continue
+                    if (!path.add(rule)) continue
                     val scopes = extraScopes +
                         listOfNotNull(rule.name, rule.contentName)
                     flattenInto(rule.patterns, scopes, path, out)
-                    path.remove(rule.id)
+                    path.remove(rule)
                 }
                 else -> out += TmEntry(rule, extraScopes)
             }
@@ -324,6 +451,7 @@ internal class GrammarBuilder(private val root: JsonValue) {
             patterns = buildPatterns(obj.entries["patterns"], effectiveScopes, "$path.patterns"),
             applyEndPatternLast = obj.boolOrFalse("applyEndPatternLast", path),
             include = includeText?.let { parseInclude(it, effectiveScopes, path) },
+            owner = this,
         )
         allRules += rule
         return rule
@@ -337,10 +465,20 @@ internal class GrammarBuilder(private val root: JsonValue) {
         text == "\$self" || text == "\$base" -> TmInclude.Self
         text.startsWith("#") && text.length > 1 ->
             TmInclude.Repository(text.substring(1), scopes)
-        else -> throw TextMateException(
-            "unsupported include '$text' in $path: external grammar " +
-                "includes need a grammar registry this module does not have",
-        )
+        text.isNotBlank() && !text.startsWith("$") -> {
+            val hash = text.indexOf('#')
+            if (hash < 0) {
+                TmInclude.External(text, null)
+            } else {
+                val scope = text.substring(0, hash)
+                val repository = text.substring(hash + 1)
+                if (scope.isEmpty() || repository.isEmpty()) {
+                    throw TextMateException("malformed include '$text' in $path")
+                }
+                TmInclude.External(scope, repository)
+            }
+        }
+        else -> throw TextMateException("unsupported include '$text' in $path")
     }
 
     private fun buildCaptures(
@@ -374,6 +512,7 @@ internal class GrammarBuilder(private val root: JsonValue) {
                     effectiveScopes,
                     "$path.$key.patterns",
                 ),
+                owner = this,
             )
         }
         return result
@@ -407,6 +546,8 @@ internal class GrammarBuilder(private val root: JsonValue) {
         CompiledPattern.compile(sb.toString(), context)
     }
 }
+
+private var nextBuilderId: Int = 0
 
 private fun JsonValue.Obj.stringOrNull(key: String, path: String): String? =
     when (val value = entries[key]) {
