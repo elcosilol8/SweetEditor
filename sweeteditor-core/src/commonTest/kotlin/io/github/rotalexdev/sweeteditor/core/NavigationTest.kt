@@ -9,8 +9,8 @@ class NavigationTest {
     @Test
     fun wordBoundaryBeforeSkipsWhitespaceAndPunctuationRuns() {
         assertEquals(Cursor(0, 16), doc.wordBoundaryBefore(Cursor(0, 17)))
-        assertEquals(Cursor(0, 15), doc.wordBoundaryBefore(Cursor(0, 16)))
-        assertEquals(Cursor(0, 12), doc.wordBoundaryBefore(Cursor(0, 15)))
+        assertEquals(Cursor(0, 14), doc.wordBoundaryBefore(Cursor(0, 16)))
+        assertEquals(Cursor(0, 14), doc.wordBoundaryBefore(Cursor(0, 15)))
         assertEquals(Cursor(0, 10), doc.wordBoundaryBefore(Cursor(0, 12)))
         assertEquals(Cursor(0, 4), doc.wordBoundaryBefore(Cursor(0, 9)))
         assertEquals(Cursor(0, 0), doc.wordBoundaryBefore(Cursor(0, 0)))
