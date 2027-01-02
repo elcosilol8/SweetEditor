@@ -1,3 +1,5 @@
+import java.net.URI
+
 plugins {
     alias(libs.plugins.dokka)
     alias(libs.plugins.kotlin.multiplatform)
@@ -66,7 +68,11 @@ kotlin {
         namespace = "io.github.rotalexdev.sweeteditor.native"
         compileSdk = 37
         minSdk = 24
-        consumerProguardFiles("consumer-rules.pro")
+        optimization {
+            consumerKeepRules {
+                file("consumer-rules.pro")
+            }
+        }
     }
     // iOS cinterop against the MIT core. The static library is built by CI
     // (macOS job) into <root>/build/native-ios/<target>/libsweeteditor.a
@@ -136,7 +142,7 @@ extensions.configure<org.jetbrains.dokka.gradle.DokkaExtension> {
         reportUndocumented.set(true)
         sourceLink {
             localDirectory.set(file("src"))
-            remoteUrl.set(java.net.URI("https://github.com/elcosilol8/SweetEditor/tree/main/sweeteditor-native/src"))
+            remoteUrl.set(URI("https://github.com/elcosilol8/SweetEditor/tree/main/sweeteditor-native/src"))
             remoteLineSuffix.set("#L")
         }
     }

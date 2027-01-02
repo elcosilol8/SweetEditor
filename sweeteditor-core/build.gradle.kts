@@ -1,3 +1,5 @@
+import java.net.URI
+
 plugins { alias(libs.plugins.dokka); alias(libs.plugins.kotlin.multiplatform); alias(libs.plugins.android.kmp.library) }
 kotlin {
     explicitApi()
@@ -36,7 +38,7 @@ extensions.configure<org.jetbrains.dokka.gradle.DokkaExtension> {
         reportUndocumented.set(true)
         sourceLink {
             localDirectory.set(file("src"))
-            remoteUrl.set(java.net.URI("https://github.com/elcosilol8/SweetEditor/tree/main/sweeteditor-core/src"))
+            remoteUrl.set(URI("https://github.com/elcosilol8/SweetEditor/tree/main/sweeteditor-core/src"))
             remoteLineSuffix.set("#L")
         }
     }

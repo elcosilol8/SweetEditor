@@ -1,3 +1,5 @@
+import java.net.URI
+
 plugins { alias(libs.plugins.dokka); alias(libs.plugins.kotlin.multiplatform); alias(libs.plugins.android.kmp.library); alias(libs.plugins.compose.multiplatform); alias(libs.plugins.compose.compiler) }
 kotlin {
     explicitApi()
@@ -6,7 +8,11 @@ kotlin {
         namespace = "io.github.rotalexdev.sweeteditor.compose"
         compileSdk = 37
         minSdk = 24
-        consumerProguardFiles("consumer-rules.pro")
+        optimization {
+            consumerKeepRules {
+                file("consumer-rules.pro")
+            }
+        }
     }
     iosArm64()
     iosSimulatorArm64()
@@ -44,7 +50,7 @@ extensions.configure<org.jetbrains.dokka.gradle.DokkaExtension> {
         reportUndocumented.set(true)
         sourceLink {
             localDirectory.set(file("src"))
-            remoteUrl.set(java.net.URI("https://github.com/elcosilol8/SweetEditor/tree/main/sweeteditor-compose/src"))
+            remoteUrl.set(URI("https://github.com/elcosilol8/SweetEditor/tree/main/sweeteditor-compose/src"))
             remoteLineSuffix.set("#L")
         }
     }
