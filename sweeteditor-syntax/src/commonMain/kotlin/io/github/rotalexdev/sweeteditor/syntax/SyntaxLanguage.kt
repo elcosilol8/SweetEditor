@@ -3,7 +3,9 @@ package io.github.rotalexdev.sweeteditor.syntax
 /**
  * Languages with a real lexer in this module. [id] is the
  * `EditorDocument.languageId` value hosts set; [extensions] drive
- * [detect] for hosts that only have a file name.
+ * [detect] for hosts that only have a file name. The same ids and
+ * aliases resolve Markdown fence info strings and HTML
+ * `<script type=...>` / `<style type=...>` embedded languages.
  */
 public enum class SyntaxLanguage(
     /** Stable language id, e.g. `kotlin`. */
@@ -20,27 +22,44 @@ public enum class SyntaxLanguage(
     JSON("json", setOf("json", "jsonc")),
     CSS("css", setOf("css", "scss", "less")),
     MARKDOWN("markdown", setOf("md", "markdown")),
+    JAVASCRIPT("javascript", setOf("js", "mjs", "cjs", "jsx")),
+    TYPESCRIPT("typescript", setOf("ts", "tsx", "mts", "cts")),
+    PYTHON("python", setOf("py", "pyi")),
+    RUST("rust", setOf("rs")),
+    GO("go", setOf("go")),
+    SHELL("shell", setOf("sh", "bash", "zsh")),
+    YAML("yaml", setOf("yaml", "yml")),
+    SQL("sql", setOf("sql")),
     ;
 
     public companion object {
         /** Language for an [EditorDocument.languageId]-style id or alias, or null. */
-        public fun fromId(id: String?): SyntaxLanguage? = when (id?.lowercase()) {
+        public fun fromId(id: String?): SyntaxLanguage? = when (id?.trim()?.lowercase()) {
             "kotlin", "kt", "kts" -> KOTLIN
             "java" -> JAVA
-            "c" -> C
-            "cpp", "c++", "cxx" -> CPP
-            "xml" -> XML
-            "html" -> HTML
+            "c", "h" -> C
+            "cpp", "c++", "cxx", "cc", "hpp", "hh", "hxx" -> CPP
+            "xml", "xsd", "svg", "plist" -> XML
+            "html", "htm", "xhtml" -> HTML
             "json", "jsonc" -> JSON
             "css", "scss", "less" -> CSS
             "markdown", "md" -> MARKDOWN
+            "javascript", "js", "mjs", "cjs", "jsx", "node" -> JAVASCRIPT
+            "typescript", "ts", "tsx", "mts", "cts" -> TYPESCRIPT
+            "python", "py", "pyi" -> PYTHON
+            "rust", "rs" -> RUST
+            "go", "golang" -> GO
+            "shell", "sh", "bash", "zsh" -> SHELL
+            "yaml", "yml" -> YAML
+            "sql" -> SQL
             else -> null
         }
 
         /** Language for a file name/path by extension, or null when unknown. */
         public fun detect(fileName: String): SyntaxLanguage? {
-            val ext = fileName.substringAfterLast('.', "").lowercase()
-            if (ext.isEmpty()) return null
+            val base = fileName.substringAfterLast('/').substringAfterLast('\\')
+            val ext = base.substringAfterLast('.', "").lowercase()
+            if (ext.isEmpty() || ext == base.lowercase()) return null
             return entries.firstOrNull { ext in it.extensions }
         }
     }

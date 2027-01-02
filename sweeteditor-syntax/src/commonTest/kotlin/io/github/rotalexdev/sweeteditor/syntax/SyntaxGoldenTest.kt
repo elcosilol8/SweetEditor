@@ -141,7 +141,121 @@ class SyntaxGoldenTest {
         assertTrue(TokenKind.STRING to "`code`" in spans, spans.toString())
         assertTrue(TokenKind.FUNCTION to "[link]" in spans, spans.toString())
         assertTrue(TokenKind.TYPE to "kotlin" in spans, spans.toString())
-        assertTrue(spans.any { it.first == TokenKind.STRING && it.second == "val x = 1" }, spans.toString())
+        // Fence body lexes as embedded Kotlin, not a plain string.
+        assertTrue(TokenKind.KEYWORD to "val" in spans, spans.toString())
+        assertTrue(TokenKind.NUMBER to "1" in spans, spans.toString())
+    }
+
+    @Test
+    fun javascriptGolden() {
+        val spans = golden(
+            SyntaxLanguage.JAVASCRIPT,
+            "const re = /ab+c/gi; async function load(id) { return await fetch(`/u/${'$'}{id}`); }",
+        )
+        assertTrue(TokenKind.KEYWORD to "const" in spans, spans.toString())
+        assertTrue(TokenKind.KEYWORD to "async" in spans, spans.toString())
+        assertTrue(TokenKind.FUNCTION to "load" in spans, spans.toString())
+        assertTrue(spans.any { it.first == TokenKind.STRING && it.second == "/ab+c/gi" }, spans.toString())
+    }
+
+    @Test
+    fun typescriptGolden() {
+        val spans = golden(
+            SyntaxLanguage.TYPESCRIPT,
+            "interface User { readonly name: string; age?: number } const u: User = load();",
+        )
+        assertTrue(TokenKind.KEYWORD to "interface" in spans, spans.toString())
+        assertTrue(TokenKind.KEYWORD to "readonly" in spans, spans.toString())
+        assertTrue(TokenKind.TYPE to "string" in spans, spans.toString())
+        assertTrue(TokenKind.TYPE to "User" in spans, spans.toString())
+    }
+
+    @Test
+    fun pythonGolden() {
+        val spans = golden(
+            SyntaxLanguage.PYTHON,
+            "@dataclass\nclass User:\n    name: str = \"x\"  # who\n" +
+                "    def greet(self): return f\"hi {self.name}\" if self.name else None",
+        )
+        assertTrue(TokenKind.ANNOTATION to "@dataclass" in spans, spans.toString())
+        assertTrue(TokenKind.KEYWORD to "class" in spans, spans.toString())
+        assertTrue(TokenKind.TYPE to "str" in spans, spans.toString())
+        assertTrue(TokenKind.COMMENT to "# who" in spans, spans.toString())
+        assertTrue(TokenKind.FUNCTION to "greet" in spans, spans.toString())
+        assertTrue(TokenKind.CONSTANT to "None" in spans, spans.toString())
+    }
+
+    @Test
+    fun rustGolden() {
+        val spans = golden(
+            SyntaxLanguage.RUST,
+            "fn main() { let mut v: Vec<i32> = vec![1, 2]; let s = r#\"raw \"text\"#; println!(\"{}\", v.len()); }",
+        )
+        assertTrue(TokenKind.KEYWORD to "fn" in spans, spans.toString())
+        assertTrue(TokenKind.KEYWORD to "mut" in spans, spans.toString())
+        assertTrue(TokenKind.TYPE to "Vec" in spans, spans.toString())
+        assertTrue(TokenKind.TYPE to "i32" in spans, spans.toString())
+        assertTrue(TokenKind.FUNCTION to "vec" in spans, spans.toString())
+        assertTrue(TokenKind.FUNCTION to "println" in spans, spans.toString())
+        assertTrue(
+            spans.any { it.first == TokenKind.STRING && it.second.contains("raw") },
+            spans.toString(),
+        )
+    }
+
+    @Test
+    fun goGolden() {
+        val spans = golden(
+            SyntaxLanguage.GO,
+            "package main\nfunc main() { var count int = 3; if count > 0 { println(`raw`) } }",
+        )
+        assertTrue(TokenKind.KEYWORD to "package" in spans, spans.toString())
+        assertTrue(TokenKind.KEYWORD to "func" in spans, spans.toString())
+        assertTrue(TokenKind.TYPE to "int" in spans, spans.toString())
+        assertTrue(TokenKind.NUMBER to "3" in spans, spans.toString())
+        assertTrue(spans.any { it.first == TokenKind.STRING && it.second == "`raw`" }, spans.toString())
+    }
+
+    @Test
+    fun shellGolden() {
+        val spans = golden(
+            SyntaxLanguage.SHELL,
+            "#!/bin/bash\nname=\"world\"\nif [ -n \"$name\" ]; then echo \"hello ${'$'}{name}\"; fi # done",
+        )
+        assertTrue(TokenKind.COMMENT to "#!/bin/bash" in spans, spans.toString())
+        assertTrue(TokenKind.KEYWORD to "if" in spans, spans.toString())
+        assertTrue(TokenKind.KEYWORD to "echo" in spans, spans.toString())
+        assertTrue(TokenKind.PROPERTY to "\$name" in spans, spans.toString())
+        assertTrue(TokenKind.PROPERTY to "${'$'}{name}" in spans, spans.toString())
+    }
+
+    @Test
+    fun yamlGolden() {
+        val spans = golden(
+            SyntaxLanguage.YAML,
+            "name: sweeteditor\ncount: 3\nenabled: true\n" +
+                "script: |\n  echo hello\n  echo bye\ntags: [kotlin, compose] # note",
+        )
+        assertTrue(TokenKind.PROPERTY to "name" in spans, spans.toString())
+        assertTrue(TokenKind.NUMBER to "3" in spans, spans.toString())
+        assertTrue(TokenKind.CONSTANT to "true" in spans, spans.toString())
+        assertTrue(
+            spans.any { it.first == TokenKind.STRING && it.second.contains("echo hello") },
+            spans.toString(),
+        )
+        assertTrue(TokenKind.COMMENT to "# note" in spans, spans.toString())
+    }
+
+    @Test
+    fun sqlGolden() {
+        val spans = golden(
+            SyntaxLanguage.SQL,
+            "SELECT id, name FROM users WHERE age > 18 -- adults\nORDER BY name LIMIT 10;",
+        )
+        assertTrue(TokenKind.KEYWORD to "SELECT" in spans, spans.toString())
+        assertTrue(TokenKind.KEYWORD to "FROM" in spans, spans.toString())
+        assertTrue(TokenKind.NUMBER to "18" in spans, spans.toString())
+        assertTrue(TokenKind.COMMENT to "-- adults" in spans, spans.toString())
     }
 
     @Test
@@ -149,6 +263,11 @@ class SyntaxGoldenTest {
         assertEquals(SyntaxLanguage.KOTLIN, SyntaxLanguage.detect("Main.kt"))
         assertEquals(SyntaxLanguage.XML, SyntaxLanguage.detect("layout/main.xml"))
         assertEquals(SyntaxLanguage.CPP, SyntaxLanguage.fromId("c++"))
+        assertEquals(SyntaxLanguage.JAVASCRIPT, SyntaxLanguage.detect("app/main.jsx"))
+        assertEquals(SyntaxLanguage.TYPESCRIPT, SyntaxLanguage.fromId("ts"))
+        assertEquals(SyntaxLanguage.PYTHON, SyntaxLanguage.detect("tool.py"))
+        assertEquals(SyntaxLanguage.RUST, SyntaxLanguage.fromId("rs"))
+        assertEquals(SyntaxLanguage.YAML, SyntaxLanguage.detect("ci.yml"))
         assertEquals(null, SyntaxLanguage.detect("notes.txt"))
         // Unknown language: plain, never guessed.
         assertTrue(SyntaxHighlighter.of(SyntaxLanguage.KOTLIN).highlight(

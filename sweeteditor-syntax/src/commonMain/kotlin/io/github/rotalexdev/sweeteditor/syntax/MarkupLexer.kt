@@ -6,9 +6,12 @@ import io.github.rotalexdev.sweeteditor.core.TokenKind
  * XML/HTML lexer: tags, attribute names/values, comments, CDATA,
  * processing instructions/doctype, and entities. Tag state carries
  * across lines (attributes on following lines stay attributes).
- * HTML additionally treats `<script>`/`<style>` bodies as plain text
- * until the closing tag (embedded-language lexing is out of scope and
- * declared, not faked).
+ * HTML additionally lexes `<script>`/`<style>` bodies as embedded
+ * languages (JavaScript/TypeScript/JSON by `type=`, CSS for style)
+ * until the matching closing tag, with the embedded lexer's own
+ * cross-line state; an unknown `type=` body stays plain text, never
+ * guessed. The closing tag ends the body even inside a JS string,
+ * matching HTML's own script-data rule.
  */
 internal class MarkupLexer private constructor(
     private val html: Boolean,
@@ -41,8 +44,31 @@ internal class MarkupLexer private constructor(
                     i = at + 3
                     state = LexState.Initial
                 }
+                LexState.Mode.EMBEDDED -> {
+                    val close = findEmbeddedClose(line, i, state.marker)
+                    if (close < 0) {
+                        val inner = lexEmbedded(
+                            line.substring(i), i, lineIndex, sink,
+                            state.embedded, state.inner,
+                        )
+                        return LineResult(sink.build(), state.copy(inner = inner))
+                    }
+                    lexEmbedded(
+                        line.substring(i, close), i, lineIndex, sink,
+                        state.embedded, state.inner,
+                    )
+                    i = close
+                    state = LexState.Initial
+                }
                 LexState.Mode.MARKUP_TAG -> {
+                    val tagStart = i
                     i = lexTagContent(line, i, sink)
+                    // Remember a type= hint for script/style bodies,
+                    // wherever in the (possibly multi-line) tag it sits.
+                    val typeHint = typeHintIn(line.substring(tagStart, i))
+                    if (typeHint != null && '|' !in state.marker) {
+                        state = state.copy(marker = state.marker + "|" + typeHint)
+                    }
                     if (i < n && line.startsWith("/>", i)) {
                         sink.add(i, i + 2, TokenKind.PUNCTUATION)
                         i += 2
@@ -50,7 +76,7 @@ internal class MarkupLexer private constructor(
                     } else if (i < n && line[i] == '>') {
                         sink.add(i, i + 1, TokenKind.PUNCTUATION)
                         i++
-                        state = LexState.Initial
+                        state = embeddedStateFor(state.marker) ?: LexState.Initial
                     } else if (i >= n) {
                         return LineResult(sink.build(), state)
                     }
@@ -94,8 +120,13 @@ internal class MarkupLexer private constructor(
                             ) j++
                             sink.add(i, nameStart, TokenKind.PUNCTUATION)
                             sink.add(nameStart, j, TokenKind.TAG)
+                            val closing = nameStart > i + 1
+                            val name = line.substring(nameStart, j).lowercase()
                             i = j
-                            state = LexState(LexState.Mode.MARKUP_TAG)
+                            state = LexState(
+                                LexState.Mode.MARKUP_TAG,
+                                marker = if (closing) "/$name" else name,
+                            )
                         }
                         line[i] == '&' -> {
                             var j = i + 1
@@ -114,6 +145,61 @@ internal class MarkupLexer private constructor(
             }
         }
         return LineResult(sink.build(), state)
+    }
+
+    /**
+     * State after an opening tag's `>`: an EMBEDDED body for HTML
+     * script/style, else null (normal markup). [marker] is the tag
+     * name plus an optional `|type` hint from the tag's attributes.
+     */
+    private fun embeddedStateFor(marker: String): LexState? {
+        if (!html) return null
+        val name = marker.substringBefore('|')
+        if (name != "script" && name != "style") return null
+        val type = marker.substringAfter('|', "").lowercase()
+        val language = when {
+            name == "style" && (type.isEmpty() || type == "text/css" ||
+                type == "text/scss" || type == "text/less") -> SyntaxLanguage.CSS
+            name == "script" && (type.isEmpty() || type == "module" ||
+                type == "text/javascript" || type == "application/javascript" ||
+                type == "text/ecmascript") -> SyntaxLanguage.JAVASCRIPT
+            name == "script" && (type == "text/typescript" ||
+                type == "application/typescript" || type == "text/tsx") ->
+                SyntaxLanguage.TYPESCRIPT
+            name == "script" && (type == "application/json" ||
+                type == "importmap" || type == "application/ld+json") ->
+                SyntaxLanguage.JSON
+            else -> null // unknown type: plain body, never guessed
+        }
+        return LexState(
+            LexState.Mode.EMBEDDED,
+            marker = name,
+            embedded = language,
+            inner = LexState.Initial,
+        )
+    }
+
+    /** Index of `</name` ending an embedded body, or -1. */
+    private fun findEmbeddedClose(line: String, from: Int, name: String): Int {
+        val needle = "</$name"
+        var at = line.indexOf(needle, from, ignoreCase = true)
+        while (at >= 0) {
+            val after = at + needle.length
+            if (after >= line.length || line[after].isWhitespace() ||
+                line[after] == '>' || line[after] == '/'
+            ) {
+                return at
+            }
+            at = line.indexOf(needle, at + 1, ignoreCase = true)
+        }
+        return -1
+    }
+
+    /** The `type=` attribute value in a tag segment, or null. */
+    private fun typeHintIn(segment: String): String? {
+        val match = TYPE_ATTR.find(segment) ?: return null
+        return match.groupValues[1].ifEmpty { match.groupValues[2] }
+            .trim().lowercase().substringBefore(';').trim()
     }
 
     /** Inside `<tag ...`: attribute names, `=`, quoted/unquoted values. */
@@ -156,6 +242,9 @@ internal class MarkupLexer private constructor(
     }
 
     companion object {
+        private val TYPE_ATTR = Regex(
+            """(?i)(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)')""",
+        )
         val xml: MarkupLexer = MarkupLexer(html = false)
         val html: MarkupLexer = MarkupLexer(html = true)
     }

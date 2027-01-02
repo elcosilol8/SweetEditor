@@ -166,10 +166,12 @@ internal object CssLexer : LineLexer {
 
 /**
  * Markdown lexer: headings, emphasis/strong, inline code, links,
- * blockquotes, list markers, and fenced code blocks (fence state
- * carries across lines; the fence info string is a type span, the
- * body is string-colored until the closing fence — embedded-language
- * lexing inside fences is declared out of scope).
+ * blockquotes, list markers, and fenced code blocks. A fence whose
+ * info string names a known language (```kotlin, ~~~python, ...)
+ * lexes its body as that embedded language with its own cross-line
+ * state; an unknown or absent info string keeps the body
+ * string-colored, never guessed. Fences may be longer than three
+ * markers; the closing fence must be at least as long.
  */
 internal object MarkdownLexer : LineLexer {
     override fun lex(line: String, lineIndex: Int, start: LexState): LineResult {
@@ -178,22 +180,42 @@ internal object MarkdownLexer : LineLexer {
         val trimmed = line.trimStart()
         val indent = n - trimmed.length
         if (start.mode == LexState.Mode.FENCE) {
-            val fence = start.marker
-            if (trimmed.startsWith(fence)) {
+            val markerChar = start.marker.firstOrNull() ?: '`'
+            val run = trimmed.takeWhile { it == markerChar }.length
+            val rest = trimmed.drop(run)
+            if (run >= start.depth && run >= 3 && rest.isBlank()) {
                 sink.add(indent, n, TokenKind.PREPROCESSOR)
                 return LineResult(sink.build(), LexState.Initial)
             }
-            sink.add(0, n, TokenKind.STRING)
-            return LineResult(sink.build(), start)
+            if (start.embedded == null) {
+                sink.add(0, n, TokenKind.STRING)
+                return LineResult(sink.build(), start)
+            }
+            val inner = lexEmbedded(line, 0, lineIndex, sink, start.embedded, start.inner)
+            return LineResult(sink.build(), start.copy(inner = inner))
         }
+        val fenceRun = fenceRunOf(trimmed)
         when {
-            trimmed.startsWith("```") || trimmed.startsWith("~~~") -> {
-                val marker = trimmed.substring(0, 3)
-                sink.add(indent, indent + 3, TokenKind.PREPROCESSOR)
-                if (n > indent + 3) sink.add(indent + 3, n, TokenKind.TYPE)
+            fenceRun != null -> {
+                val (markerChar, run, info) = fenceRun
+                sink.add(indent, indent + run, TokenKind.PREPROCESSOR)
+                if (info.isNotEmpty()) {
+                    val infoStart = line.indexOf(info, indent + run)
+                    sink.add(infoStart, infoStart + info.length, TokenKind.TYPE)
+                }
+                val language = SyntaxLanguage.fromId(
+                    info.trim().removeSurrounding("{", "}").substringBefore(' ')
+                        .substringBefore(','),
+                )
                 return LineResult(
                     sink.build(),
-                    LexState(LexState.Mode.FENCE, marker = marker),
+                    LexState(
+                        LexState.Mode.FENCE,
+                        depth = run,
+                        marker = markerChar.toString(),
+                        embedded = language,
+                        inner = LexState.Initial,
+                    ),
                 )
             }
             trimmed.startsWith("#") -> {
@@ -215,6 +237,21 @@ internal object MarkdownLexer : LineLexer {
         }
         lexInline(line, i, sink, null)
         return LineResult(sink.build(), LexState.Initial)
+    }
+
+    /**
+     * Opening fence at the start of [trimmed]: marker char, run
+     * length (>= 3) and info string, or null. A backtick fence's
+     * info string may not itself contain backticks (CommonMark).
+     */
+    private fun fenceRunOf(trimmed: String): Triple<Char, Int, String>? {
+        val marker = trimmed.firstOrNull() ?: return null
+        if (marker != '`' && marker != '~') return null
+        val run = trimmed.takeWhile { it == marker }.length
+        if (run < 3) return null
+        val info = trimmed.drop(run).trim()
+        if (marker == '`' && '`' in info) return null
+        return Triple(marker, run, info)
     }
 
     private fun lexInline(line: String, from: Int, sink: SpanSink, base: TokenKind?) {

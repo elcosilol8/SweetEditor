@@ -25,23 +25,43 @@ dependencies beyond `:sweeteditor-core`.
 
 ## Languages
 
-Kotlin, Java, C, C++, XML, HTML, JSON, CSS, Markdown
+Kotlin, Java, C, C++, XML, HTML, JSON, CSS, Markdown, JavaScript,
+TypeScript, Python, Rust, Go, Shell, YAML and SQL
 (`SyntaxLanguage`, with `fromId` aliases and `detect(fileName)`).
 
 Coverage per family: keywords, types, functions (call/declaration),
-properties, annotations, operators, punctuation, constants
-(true/false/null family, ALL_CAPS), numbers (hex/binary/suffixes),
-strings with escapes, Kotlin `${}`/`$name` templates, raw strings
-(Kotlin `"""`, Java text blocks, C++ `R"delim()"`), line/block comments
-(nested in Kotlin), C/C++ preprocessor lines, XML/HTML tags/attributes/
-entities/comments/CDATA, JSON keys vs values, CSS selectors/properties/
-values/at-rules/hex colors, Markdown headings/emphasis/code/links/
-lists/quotes/fences.
+properties, annotations/decorators, operators, punctuation, constants
+(true/false/null family, ALL_CAPS), numbers (hex/binary/octal/
+underscores/suffixes), strings with escapes, Kotlin `${}`/`$name`
+templates, JS/TS template literals with `${}` interpolation, Python
+f-strings and triple-quoted strings, raw strings (Kotlin triple-quote,
+Java text blocks, C++ `R"delim()"`, Rust `r#"..."#`, Go backticks),
+line/block comments (nested in Kotlin and Rust), C/C++ preprocessor
+lines, XML/HTML tags/attributes/entities/comments/CDATA, JSON keys
+vs values, CSS selectors/properties/values/at-rules/hex colors,
+Markdown headings/emphasis/code/links/lists/quotes/fences, JS regex
+literals (previous-token context), Rust lifetimes/macros, shell
+variables (`$name`, `${name}`, `$(...)`), YAML keys/anchors/tags/
+block scalars, and SQL keywords case-insensitively.
 
-Declared limits: HTML `<script>`/`<style>` bodies and Markdown fence
-bodies are not embedded-language lexed (fence body is string-colored);
-CSS property-vs-selector uses line-local context (formatted sheets);
-classification is lexical, not semantic (no symbol resolution).
+Embedded languages: HTML `<script>` bodies lex as JavaScript by
+default, TypeScript for `type="text/typescript"`, JSON for
+`application/json`/`importmap`; `<style>` bodies lex as CSS. The
+embedded lexer keeps its own cross-line state (block comments,
+template literals), an unknown `type=` body stays plain text, and
+`</script>` ends the body even inside a JS string, matching HTML's
+script-data rule. Markdown fences whose info string names a known
+language (```kotlin, ~~~python, a four-backtick fence nesting a
+shorter one) lex the body as that language; unknown/absent info
+strings keep the body string-colored. Embedded edits resynchronize
+incrementally like top-level edits (asserted in
+`EmbeddedSyntaxTest`).
+
+Declared limits: CSS property-vs-selector uses line-local context
+(formatted sheets); JS regex-vs-division is previous-token context,
+not a parse; shell heredocs and YAML plain multi-line scalars are
+not state-tracked; classification is lexical, not semantic (no
+symbol resolution).
 
 ## API (DSL)
 
@@ -79,7 +99,8 @@ the editor follows the app's light/dark/dynamic color.
 
 ## Tests
 
-Golden spans per language (`SyntaxGoldenTest`), incremental
+Golden spans per language (`SyntaxGoldenTest`), embedded
+script/style/fence lexing (`EmbeddedSyntaxTest`), incremental
 correctness (`IncrementalTest`), 100k-line perf tripwire
 (`SyntaxPerfTest`, JVM). CI runs the module on JVM, JS/Node,
 Wasm/Node, Android compile, iOS compile + simulator tests, and Dokka.

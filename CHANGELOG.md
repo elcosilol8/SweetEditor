@@ -1,5 +1,18 @@
 # Changelog
 ## Unreleased
+- Syntax embedded languages + more languages: HTML `<script>` bodies
+  now lex as JavaScript (TypeScript/JSON by `type=`), `<style>` as
+  CSS, and Markdown fences with a known info string lex their body
+  as that language (long fences nest shorter ones), all with the
+  embedded lexer's own cross-line state and incremental resync;
+  unknown embedded types stay plain/string, never guessed. New
+  lexers: JavaScript, TypeScript, Python, Rust, Go, Shell, YAML and
+  SQL (template literals, f-strings, raw strings, lifetimes/macros,
+  shell variables, YAML block scalars, case-insensitive SQL), with
+  golden tests per language and embedded tests
+  (`EmbeddedSyntaxTest`). Sample selector gained HTML (embedded
+  script/style), JavaScript, Python, Rust and YAML documents and
+  scrolls horizontally. See docs/SYNTAX.md.
 - Real syntax highlighting module `:sweeteditor-syntax`: incremental
   line lexers (pure Kotlin, all targets) for Kotlin, Java, C, C++,
   XML, HTML, JSON, CSS and Markdown; `syntaxHighlighter { ... }` DSL,
@@ -13,8 +26,7 @@
   <=3 lines, output equals from-scratch) and a 100k-line perf
   tripwire. Sample uses the module with a language selector
   (Kotlin/XML/JSON/Markdown/CSS/C++). Library research and declared
-  limits (no embedded-language lexing in HTML script/style or
-  Markdown fences): docs/SYNTAX.md.
+  limits: docs/SYNTAX.md.
 - Large-file perf, more phases: `LargeFilePerfTest` now also gates
   near goto exact vs fast at short distance (20 hops of 25 lines each;
   fast must stay on the exact path), whole-file decorations (100k

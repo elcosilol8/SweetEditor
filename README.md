@@ -21,7 +21,10 @@ Syntax/fold inputs are host-configurable decoration providers
 defaulting to the built-in `BasicSyntaxProvider`/`BraceFoldProvider`;
 null disables an input. Real highlighting lives in
 `:sweeteditor-syntax` (incremental lexers for Kotlin, Java, C, C++,
-XML, HTML, JSON, CSS, Markdown; `syntaxHighlighter { ... }` DSL;
+XML, HTML, JSON, CSS, Markdown, JavaScript, TypeScript, Python,
+Rust, Go, Shell, YAML and SQL, including embedded HTML
+`<script>`/`<style>` bodies and Markdown fence bodies;
+`syntaxHighlighter { ... }` DSL;
 docs/SYNTAX.md) and is what the sample uses. The editor theme derives from the surrounding
 Material 3 theme by default (`SweetEditorTheme.fromColorScheme(...)`
 / `sweetEditorThemeFromMaterialTheme()`), and an explicit

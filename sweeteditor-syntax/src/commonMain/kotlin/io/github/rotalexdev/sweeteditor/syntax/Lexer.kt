@@ -8,18 +8,31 @@ import io.github.rotalexdev.sweeteditor.core.TokenKind
  * from previous lines. Incremental re-lexing stops as soon as a line's
  * start state matches the cached one, so this must capture *all*
  * cross-line context (block comments, raw strings, markup tags,
- * markdown fences) and nothing else.
+ * markdown fences, embedded-language bodies) and nothing else.
+ *
+ * Embedded bodies (HTML `<script>`/`<style>`, Markdown fences) carry
+ * the [embedded] language plus its own [inner] start state, so an
+ * edit inside a script block resynchronizes exactly like a top-level
+ * edit and a state change inside the body never leaks into the host
+ * language after the closing tag/fence.
  */
 internal data class LexState(
     val mode: Mode = Mode.NORMAL,
-    /** Block-comment nesting depth (Kotlin) or fence length (Markdown). */
+    /** Block-comment nesting depth, fence length, or YAML block indent. */
     val depth: Int = 0,
-    /** Raw-string delimiter (C++ `R"delim(`) or fence marker char. */
+    /**
+     * Raw-string delimiter (C++ `R"delim(`), fence marker char, markup
+     * tag name (with optional `|type` hint), or embedded closing tag.
+     */
     val marker: String = "",
+    /** Language lexed inside an embedded body, or null for plain text. */
+    val embedded: SyntaxLanguage? = null,
+    /** Start state of the embedded lexer at this line. */
+    val inner: LexState? = null,
 ) {
     enum class Mode {
         NORMAL, BLOCK_COMMENT, RAW_STRING, TEXT_BLOCK,
-        MARKUP_COMMENT, CDATA, MARKUP_TAG, FENCE, CSS_COMMENT,
+        MARKUP_COMMENT, CDATA, MARKUP_TAG, FENCE, CSS_COMMENT, EMBEDDED,
     }
 
     companion object {
@@ -48,6 +61,36 @@ internal fun lexerFor(language: SyntaxLanguage): LineLexer = when (language) {
     SyntaxLanguage.JSON -> JsonLexer
     SyntaxLanguage.CSS -> CssLexer
     SyntaxLanguage.MARKDOWN -> MarkdownLexer
+    SyntaxLanguage.JAVASCRIPT -> ScriptLexer.javascript
+    SyntaxLanguage.TYPESCRIPT -> ScriptLexer.typescript
+    SyntaxLanguage.PYTHON -> ScriptLexer.python
+    SyntaxLanguage.RUST -> ScriptLexer.rust
+    SyntaxLanguage.GO -> ScriptLexer.go
+    SyntaxLanguage.SHELL -> ScriptLexer.shell
+    SyntaxLanguage.YAML -> YamlLexer
+    SyntaxLanguage.SQL -> ScriptLexer.sql
+}
+
+/**
+ * Lexes [segment] (a slice of the current line starting at [offset])
+ * as [language] and appends its spans shifted by [offset]. Returns
+ * the embedded lexer's end state. A null language is plain text: no
+ * spans, initial state (unknown embedded types are never guessed).
+ */
+internal fun lexEmbedded(
+    segment: String,
+    offset: Int,
+    lineIndex: Int,
+    sink: SpanSink,
+    language: SyntaxLanguage?,
+    inner: LexState?,
+): LexState {
+    if (language == null || segment.isEmpty()) return inner ?: LexState.Initial
+    val result = lexerFor(language).lex(segment, lineIndex, inner ?: LexState.Initial)
+    for (span in result.spans) {
+        sink.add(span.start + offset, span.end + offset, span.kind)
+    }
+    return result.endState
 }
 
 /** Accumulates non-plain spans for one line, merging adjacent same-kind runs. */

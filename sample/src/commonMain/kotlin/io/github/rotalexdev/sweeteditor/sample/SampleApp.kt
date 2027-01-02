@@ -2,6 +2,8 @@ package io.github.rotalexdev.sweeteditor.sample
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -117,7 +119,7 @@ private val sampleDocuments: Map<SyntaxLanguage, String> = mapOf(
         [link](https://github.com/elcosilol8/SweetEditor).
 
         - Kotlin, Java, C, C++
-        - XML, HTML, JSON, CSS, Markdown
+        - XML, HTML, JSON, CSS, Markdown, JS/TS, Python, Rust, Go, Shell, YAML, SQL
 
         ```kotlin
         val highlighter = syntaxHighlighter { language(SyntaxLanguage.KOTLIN) }
@@ -127,6 +129,51 @@ private val sampleDocuments: Map<SyntaxLanguage, String> = mapOf(
         /* card */
         .card { color: #0a1128; margin: 1.5rem; background: var(--surface); }
         @media (min-width: 600px) { .card { padding: 24px; } }
+    """.trimIndent(),
+    SyntaxLanguage.HTML to """
+        <!doctype html>
+        <html>
+          <head><style>.card { color: #0a1128; margin: 1.5rem; }</style></head>
+          <body>
+            <div class="card">SweetEditor</div>
+            <script type="module">
+              const total = [1, 2, 3].map(x => x * 2);
+              console.log(`total: ${'$'}{total.length}`);
+            </script>
+          </body>
+        </html>
+    """.trimIndent(),
+    SyntaxLanguage.JAVASCRIPT to """
+        // incremental lexers, embedded too
+        export async function load(id) {
+          const response = await fetch(`/users/${'$'}{id}`);
+          return response.json();
+        }
+    """.trimIndent(),
+    SyntaxLanguage.PYTHON to """
+        from dataclasses import dataclass
+
+        @dataclass
+        class User:
+            name: str
+
+            def greet(self) -> str:
+                return f"hello {self.name}"
+    """.trimIndent(),
+    SyntaxLanguage.RUST to """
+        fn main() {
+            let mut values: Vec<i32> = vec![1, 2, 3];
+            values.push(4);
+            println!("count: {}", values.len());
+        }
+    """.trimIndent(),
+    SyntaxLanguage.YAML to """
+        name: sweeteditor
+        targets: [android, jvm, ios, js, wasm]
+        script: |
+          echo embedded highlighting
+          echo yaml block scalar
+        enabled: true
     """.trimIndent(),
     SyntaxLanguage.CPP to """
         #include <vector>
@@ -281,7 +328,9 @@ public fun SampleApp(modifier: Modifier = Modifier) {
             )
         }
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
