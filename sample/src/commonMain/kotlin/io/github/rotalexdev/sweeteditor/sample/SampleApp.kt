@@ -42,6 +42,7 @@ import io.github.rotalexdev.sweeteditor.core.GutterIcon
 import io.github.rotalexdev.sweeteditor.core.InlayHint
 import io.github.rotalexdev.sweeteditor.core.SweetEditorState
 import io.github.rotalexdev.sweeteditor.syntax.SyntaxLanguage
+import io.github.rotalexdev.sweeteditor.syntax.foldProvider
 import io.github.rotalexdev.sweeteditor.syntax.syntaxHighlighter
 
 private val sampleCode = """
@@ -182,6 +183,54 @@ private val sampleDocuments: Map<SyntaxLanguage, String> = mapOf(
         auto text = R"(raw "quoted" text)";
         auto ptr = nullptr;
     """.trimIndent(),
+    SyntaxLanguage.SHELL to """
+        #!/usr/bin/env bash
+        name="sweeteditor"
+        cat <<EOF
+        hello ${'$'}name
+        EOF
+        if [ -n "${'$'}name" ]; then
+          echo "ready"
+        fi
+    """.trimIndent(),
+    SyntaxLanguage.PHP to """
+        <?php
+        function greet(string ${'$'}name): string {
+            return <<<TXT
+            hello ${'$'}name
+            TXT;
+        }
+        echo greet("sweet");
+    """.trimIndent(),
+    SyntaxLanguage.RUBY to """
+        class Greeter
+          def greet(name)
+            <<~TEXT
+              hello #{name}
+            TEXT
+          end
+        end
+    """.trimIndent(),
+    SyntaxLanguage.TOML to """
+        [package]
+        name = "sweeteditor"
+        version = "0.1.0"
+        targets = ["android", "jvm", "ios"]
+        [dependencies]
+        kotlin = "2.5.0"
+    """.trimIndent(),
+    SyntaxLanguage.SWIFT to """
+        struct Greeter {
+            func greet(name: String) -> String {
+                "hello \\(name)"
+            }
+        }
+    """.trimIndent(),
+    SyntaxLanguage.DART to """
+        class Greeter {
+          String greet(String name) => 'hello ${'$'}name';
+        }
+    """.trimIndent(),
 )
 
 private val darkTheme = SweetEditorTheme()
@@ -235,9 +284,13 @@ public fun SampleApp(modifier: Modifier = Modifier) {
     var language by remember { mutableStateOf(SyntaxLanguage.KOTLIN) }
     // Real highlighting from :sweeteditor-syntax (incremental lexers,
     // spans fed to the compiled core by the view).
-    val syntaxProvider = remember {
-        syntaxHighlighter { language(SyntaxLanguage.KOTLIN) }.provider()
+    val highlighter = remember {
+        syntaxHighlighter { language(SyntaxLanguage.KOTLIN) }
     }
+    val syntaxProvider = remember { highlighter.provider() }
+    // Folding from the same lexers: heredocs, tags, indentation and
+    // keyword blocks fold, braces in strings/comments do not.
+    val foldProvider = remember { highlighter.foldProvider() }
     val state = remember(language) {
         SweetEditorState(
             EditorDocument(sampleDocuments.getValue(language), language.id),
@@ -348,6 +401,7 @@ public fun SampleApp(modifier: Modifier = Modifier) {
         SweetEditorView(
             state = state,
             syntaxProvider = syntaxProvider,
+            foldProvider = foldProvider,
             modifier = Modifier.fillMaxWidth().weight(1f),
             theme = theme,
             editable = editable,

@@ -20,9 +20,11 @@ Syntax/fold inputs are host-configurable decoration providers
 (`SweetEditorView(syntaxProvider = ..., foldProvider = ...)`),
 defaulting to the built-in `BasicSyntaxProvider`/`BraceFoldProvider`;
 null disables an input. Real highlighting lives in
-`:sweeteditor-syntax` (incremental lexers for Kotlin, Java, C, C++,
+`:sweeteditor-syntax` (incremental lexers for 22 languages — Kotlin, Java, C, C++,
 XML, HTML, JSON, CSS, Markdown, JavaScript, TypeScript, Python,
-Rust, Go, Shell, YAML and SQL, including embedded HTML
+Rust, Go, Shell, YAML, SQL, Swift, Dart, PHP, Ruby and TOML,
+including heredocs, syntax-derived folding (`SyntaxFoldProvider`)
+and embedded HTML
 `<script>`/`<style>` bodies and Markdown fence bodies;
 `syntaxHighlighter { ... }` DSL;
 docs/SYNTAX.md) and is what the sample uses. The editor theme derives from the surrounding

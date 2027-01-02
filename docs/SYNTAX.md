@@ -26,8 +26,9 @@ dependencies beyond `:sweeteditor-core`.
 ## Languages
 
 Kotlin, Java, C, C++, XML, HTML, JSON, CSS, Markdown, JavaScript,
-TypeScript, Python, Rust, Go, Shell, YAML and SQL
-(`SyntaxLanguage`, with `fromId` aliases and `detect(fileName)`).
+TypeScript, Python, Rust, Go, Shell, YAML, SQL, Swift, Dart, PHP,
+Ruby and TOML (`SyntaxLanguage`, with `fromId` aliases and
+`detect(fileName)`, including `Gemfile`/`Cargo.toml`-style names).
 
 Coverage per family: keywords, types, functions (call/declaration),
 properties, annotations/decorators, operators, punctuation, constants
@@ -42,7 +43,21 @@ vs values, CSS selectors/properties/values/at-rules/hex colors,
 Markdown headings/emphasis/code/links/lists/quotes/fences, JS regex
 literals (previous-token context), Rust lifetimes/macros, shell
 variables (`$name`, `${name}`, `$(...)`), YAML keys/anchors/tags/
-block scalars, and SQL keywords case-insensitively.
+block scalars, SQL keywords case-insensitively, Swift `\(...)`
+interpolation and nested block comments, Dart `$name`/`${}`
+templates in both quote kinds and triple-quoted strings, PHP
+`<?php` tags and `$variables`, Ruby symbols/`@ivars`/`#{}` and
+`=begin`/`=end` blocks, and TOML tables/keys/dates/multi-line
+strings.
+
+Heredocs are cross-line state in Shell (`<<EOF`, `<<-'EOF'` with
+tab-stripped terminator, multiple queued bodies on one line,
+expansion split out of unquoted bodies; `<<<` herestrings and
+`((a << b))` shifts are not openers), Ruby (`<<~SQL` squiggly,
+`<<-EOS`; spaced `arr << item` stays append) and PHP (`<<<EOT`,
+nowdoc `<<<'EOT'` without expansion, indented closing marker).
+Editing inside a body resynchronizes incrementally like any other
+region.
 
 Embedded languages: HTML `<script>` bodies lex as JavaScript by
 default, TypeScript for `type="text/typescript"`, JSON for
@@ -59,9 +74,22 @@ incrementally like top-level edits (asserted in
 
 Declared limits: CSS property-vs-selector uses line-local context
 (formatted sheets); JS regex-vs-division is previous-token context,
-not a parse; shell heredocs and YAML plain multi-line scalars are
-not state-tracked; classification is lexical, not semantic (no
-symbol resolution).
+not a parse; YAML plain multi-line scalars are not state-tracked;
+classification is lexical, not semantic (no symbol resolution).
+
+## Folding from syntax
+
+`SyntaxFoldProvider` (or `highlighter.foldProvider()`, sharing the
+default language) derives fold ranges from the same lexers instead
+of raw brace counting: brackets inside strings/comments never
+fold, heredoc bodies, block comments, raw/triple strings and
+Markdown fences fold as units (from lexer start/end states, so
+folding cannot disagree with highlighting), XML/HTML folds by tag
+nesting (void/self-closing tags never open), Python/YAML by
+indentation, Markdown by heading section, and Shell/Ruby keyword
+blocks (`if`/`fi`, `def`/`end`, ...) by keyword matching over
+unmasked words. Wire it as the view's `foldProvider`; the core
+still owns folded state and hidden-line layout.
 
 ## API (DSL)
 
@@ -100,7 +128,8 @@ the editor follows the app's light/dark/dynamic color.
 ## Tests
 
 Golden spans per language (`SyntaxGoldenTest`), embedded
-script/style/fence lexing (`EmbeddedSyntaxTest`), incremental
-correctness (`IncrementalTest`), 100k-line perf tripwire
-(`SyntaxPerfTest`, JVM). CI runs the module on JVM, JS/Node,
+script/style/fence lexing (`EmbeddedSyntaxTest`), heredocs +
+syntax folding + Swift/Dart/PHP/Ruby/TOML goldens
+(`HeredocFoldTest`), incremental correctness (`IncrementalTest`),
+100k-line perf tripwire (`SyntaxPerfTest`, JVM). CI runs the module on JVM, JS/Node,
 Wasm/Node, Android compile, iOS compile + simulator tests, and Dokka.

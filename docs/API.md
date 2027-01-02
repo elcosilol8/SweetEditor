@@ -210,9 +210,13 @@ for the core), never renderers. Built-ins: `BasicSyntaxProvider`
 (keyword/string/number/comment/type spans, `SyntaxSpan` + `TokenKind`)
 and `BraceFoldProvider` (`FoldRange` from brace matching). Real
 highlighting is the `:sweeteditor-syntax` module
-(`syntaxHighlighter { ... }.provider()`, incremental lexers for 17
-languages including embedded HTML script/style and Markdown fence
-bodies; docs/SYNTAX.md).
+(`syntaxHighlighter { ... }.provider()`, incremental lexers for 22
+languages including embedded HTML script/style, Markdown fence
+bodies and Shell/Ruby/PHP heredocs; docs/SYNTAX.md). The same
+module's `SyntaxFoldProvider` (`highlighter.foldProvider()`)
+derives folds from those lexers — heredocs, tags, indentation,
+keyword blocks, brackets outside strings/comments — instead of
+raw brace counting.
 
 The view takes them as state-hoisted parameters:
 `syntaxProvider: SyntaxProvider? = BasicSyntaxProvider` and

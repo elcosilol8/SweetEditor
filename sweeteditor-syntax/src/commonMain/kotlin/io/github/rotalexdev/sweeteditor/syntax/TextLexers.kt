@@ -309,3 +309,116 @@ internal object MarkdownLexer : LineLexer {
         flush(n)
     }
 }
+
+/**
+ * TOML lexer: table headers, bare/quoted/dotted keys, basic and
+ * literal strings (single- and multi-line, the latter cross-line
+ * state), numbers/dates, booleans, arrays and inline tables.
+ */
+internal object TomlLexer : LineLexer {
+    override fun lex(line: String, lineIndex: Int, start: LexState): LineResult {
+        val sink = SpanSink(lineIndex)
+        val n = line.length
+        var i = 0
+        if (start.mode == LexState.Mode.TEXT_BLOCK) {
+            val terminator = start.marker
+            val at = line.indexOf(terminator)
+            if (at < 0) {
+                sink.add(0, n, TokenKind.STRING)
+                return LineResult(sink.build(), start)
+            }
+            sink.add(0, at + terminator.length, TokenKind.STRING)
+            i = at + terminator.length
+        }
+        val trimmed = line.trimStart()
+        // Table header: [a.b] or [[array]] at line start.
+        if (i == 0 && trimmed.startsWith("[")) {
+            val close = trimmed.indexOf(']')
+            if (close > 0) {
+                val indent = n - trimmed.length
+                val end = indent + close + 1 + if (trimmed.getOrNull(close + 1) == ']') 1 else 0
+                sink.add(indent, end, TokenKind.TYPE)
+                i = end
+            }
+        }
+        var expectKey = i == 0
+        while (i < n) {
+            val c = line[i]
+            when {
+                c.isWhitespace() -> i++
+                c == '#' -> {
+                    sink.add(i, n, TokenKind.COMMENT)
+                    i = n
+                }
+                line.startsWith("\"\"\"", i) || line.startsWith("'''", i) -> {
+                    val terminator = line.substring(i, i + 3)
+                    val at = line.indexOf(terminator, i + 3)
+                    if (at < 0) {
+                        sink.add(i, n, TokenKind.STRING)
+                        return LineResult(
+                            sink.build(),
+                            LexState(LexState.Mode.TEXT_BLOCK, marker = terminator),
+                        )
+                    }
+                    sink.add(i, at + 3, TokenKind.STRING)
+                    i = at + 3
+                    expectKey = false
+                }
+                c == '"' || c == '\'' -> {
+                    var j = i + 1
+                    while (j < n && line[j] != c) {
+                        if (c == '"' && line[j] == '\\') j++
+                        j++
+                    }
+                    j = minOf(j + 1, n)
+                    var k = j
+                    while (k < n && line[k].isWhitespace()) k++
+                    val kind = if (expectKey && k < n && (line[k] == '=' || line[k] == '.')) {
+                        TokenKind.PROPERTY
+                    } else {
+                        TokenKind.STRING
+                    }
+                    sink.add(i, j, kind)
+                    i = j
+                }
+                c == '=' -> {
+                    sink.add(i, i + 1, TokenKind.OPERATOR)
+                    expectKey = false
+                    i++
+                }
+                c in "[]{},." -> {
+                    sink.add(i, i + 1, TokenKind.PUNCTUATION)
+                    if (c == '{' || c == ',') expectKey = true
+                    i++
+                }
+                c.isDigit() || ((c == '+' || c == '-') && i + 1 < n && line[i + 1].isDigit()) -> {
+                    var j = i + 1
+                    while (j < n && (line[j].isLetterOrDigit() || line[j] in "_.:+-")) j++
+                    // Trailing date/time separators are not part of the value.
+                    while (j > i && line[j - 1] in ".:+-") j--
+                    sink.add(i, j, TokenKind.NUMBER)
+                    i = j
+                    expectKey = false
+                }
+                c.isLetter() || c == '_' || c == '-' -> {
+                    var j = i
+                    while (j < n && (line[j].isLetterOrDigit() || line[j] == '_' || line[j] == '-')) j++
+                    val word = line.substring(i, j)
+                    var k = j
+                    while (k < n && line[k].isWhitespace()) k++
+                    val kind = when {
+                        word == "true" || word == "false" -> TokenKind.CONSTANT
+                        word == "inf" || word == "nan" -> TokenKind.NUMBER
+                        expectKey && k < n && (line[k] == '=' || line[k] == '.') ->
+                            TokenKind.PROPERTY
+                        else -> TokenKind.PLAIN
+                    }
+                    sink.add(i, j, kind)
+                    i = j
+                }
+                else -> i++
+            }
+        }
+        return LineResult(sink.build(), LexState.Initial)
+    }
+}

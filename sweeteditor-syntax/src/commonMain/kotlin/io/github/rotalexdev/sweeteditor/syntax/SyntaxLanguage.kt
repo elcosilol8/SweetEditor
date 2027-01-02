@@ -30,6 +30,11 @@ public enum class SyntaxLanguage(
     SHELL("shell", setOf("sh", "bash", "zsh")),
     YAML("yaml", setOf("yaml", "yml")),
     SQL("sql", setOf("sql")),
+    SWIFT("swift", setOf("swift")),
+    DART("dart", setOf("dart")),
+    PHP("php", setOf("php", "phtml")),
+    RUBY("ruby", setOf("rb", "rake", "gemspec")),
+    TOML("toml", setOf("toml")),
     ;
 
     public companion object {
@@ -52,12 +57,21 @@ public enum class SyntaxLanguage(
             "shell", "sh", "bash", "zsh" -> SHELL
             "yaml", "yml" -> YAML
             "sql" -> SQL
+            "swift" -> SWIFT
+            "dart" -> DART
+            "php", "phtml" -> PHP
+            "ruby", "rb", "rake", "gemspec" -> RUBY
+            "toml" -> TOML
             else -> null
         }
 
         /** Language for a file name/path by extension, or null when unknown. */
         public fun detect(fileName: String): SyntaxLanguage? {
             val base = fileName.substringAfterLast('/').substringAfterLast('\\')
+            when (base) {
+                "Gemfile", "Rakefile", "Podfile", "Brewfile" -> return RUBY
+                "Cargo.toml", "pyproject.toml" -> return TOML
+            }
             val ext = base.substringAfterLast('.', "").lowercase()
             if (ext.isEmpty() || ext == base.lowercase()) return null
             return entries.firstOrNull { ext in it.extensions }

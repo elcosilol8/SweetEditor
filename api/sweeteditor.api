@@ -53,4 +53,4 @@ native: NativeLoadResult, SweetEditorNative, NativeDocumentBridge,
   gotoPositionFast, scrollToLineFast (FarGoto.kt)
 syntax: SyntaxLanguage, SyntaxTheme, SyntaxThemeBuilder, syntaxTheme,
   SyntaxHighlighter, SyntaxHighlighterBuilder, syntaxHighlighter,
-  IncrementalHighlighter
+  IncrementalHighlighter, SyntaxFoldProvider, SyntaxHighlighter.foldProvider

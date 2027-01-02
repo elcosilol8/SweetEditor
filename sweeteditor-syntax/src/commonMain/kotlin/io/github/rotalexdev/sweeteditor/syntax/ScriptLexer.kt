@@ -36,7 +36,28 @@ internal class ScriptLexer private constructor(
     private val lifetimes: Boolean = false,
     private val macros: Boolean = false,
     private val stringPrefixes: Boolean = false,
+    private val heredocStyle: HeredocStyle? = null,
+    private val rubySymbols: Boolean = false,
+    private val hashInterpolation: Boolean = false,
+    private val phpTags: Boolean = false,
 ) : LineLexer {
+
+    /** Heredoc syntax family; bodies queue in [LexState.marker]. */
+    internal enum class HeredocStyle { SHELL, RUBY, PHP }
+
+    /** One queued heredoc body: delimiter, indent rule, expansion. */
+    private data class Heredoc(val delimiter: String, val strip: Int, val expand: Boolean) {
+        fun encode(): String = "$delimiter|$strip|${if (expand) 1 else 0}"
+        companion object {
+            fun decodeAll(marker: String): List<Heredoc> =
+                marker.split('\u0001').filter { it.isNotEmpty() }.map { entry ->
+                    val parts = entry.split('|')
+                    Heredoc(parts[0], parts.getOrNull(1)?.toIntOrNull() ?: 0, parts.getOrNull(2) == "1")
+                }
+            fun encodeAll(queue: List<Heredoc>): String = queue.joinToString("\u0001") { it.encode() }
+        }
+    }
+
 
     override fun lex(line: String, lineIndex: Int, start: LexState): LineResult {
         val sink = SpanSink(lineIndex)
@@ -44,8 +65,43 @@ internal class ScriptLexer private constructor(
         var i = 0
         val n = line.length
 
+        var pendingHeredocs: List<Heredoc> = emptyList()
         when (state.mode) {
+            LexState.Mode.HEREDOC -> {
+                val queue = Heredoc.decodeAll(state.marker)
+                val current = queue.firstOrNull()
+                if (current == null) {
+                    state = LexState.Initial
+                } else {
+                    val end = heredocTerminatorEnd(line, current)
+                    if (end < 0) {
+                        lexHeredocBody(line, sink, current.expand)
+                        return LineResult(sink.build(), state)
+                    }
+                    sink.add(0, end, TokenKind.STRING)
+                    i = end
+                    pendingHeredocs = queue.drop(1)
+                    state = LexState.Initial
+                    if (i >= n) {
+                        return LineResult(
+                            sink.build(),
+                            if (pendingHeredocs.isEmpty()) {
+                                LexState.Initial
+                            } else {
+                                LexState(LexState.Mode.HEREDOC, marker = Heredoc.encodeAll(pendingHeredocs))
+                            },
+                        )
+                    }
+                }
+            }
             LexState.Mode.BLOCK_COMMENT -> {
+                if (state.marker == "=end") {
+                    sink.add(0, n, TokenKind.COMMENT)
+                    return LineResult(
+                        sink.build(),
+                        if (line.startsWith("=end")) LexState.Initial else state,
+                    )
+                }
                 val close = scanBlockComment(line, 0, state.depth)
                 sink.add(0, close.end, TokenKind.COMMENT)
                 i = close.end
@@ -81,6 +137,33 @@ internal class ScriptLexer private constructor(
             }
             when {
                 c.isWhitespace() -> i++
+                rubySymbols && i == 0 && line.startsWith("=begin") &&
+                    (n == 6 || line[6].isWhitespace()) -> {
+                    sink.add(0, n, TokenKind.COMMENT)
+                    return LineResult(
+                        sink.build(),
+                        LexState(LexState.Mode.BLOCK_COMMENT, marker = "=end"),
+                    )
+                }
+                phpTags && line.startsWith("<?php", i) -> {
+                    sink.add(i, i + 5, TokenKind.PREPROCESSOR)
+                    prevSignificant = "<?php"
+                    i += 5
+                }
+                phpTags && (line.startsWith("<?=", i) || line.startsWith("?>", i)) -> {
+                    val len = if (line.startsWith("<?=", i)) 3 else 2
+                    sink.add(i, i + len, TokenKind.PREPROCESSOR)
+                    prevSignificant = line.substring(i, i + len)
+                    i += len
+                }
+                heredocStyle != null && c == '<' && line.startsWith("<<", i) &&
+                    parseHeredocOpener(line, i, prevSignificant) != null -> {
+                    val (end, heredoc) = parseHeredocOpener(line, i, prevSignificant)!!
+                    sink.add(i, end, TokenKind.STRING)
+                    pendingHeredocs = pendingHeredocs + heredoc
+                    prevSignificant = "\""
+                    i = end
+                }
                 comment != null -> {
                     sink.add(i, n, TokenKind.COMMENT)
                     i = n
@@ -177,7 +260,7 @@ internal class ScriptLexer private constructor(
                         prevSignificant = line.substring(i, j)
                         i = j
                     } else {
-                        i = lexQuoted(line, i, c, sink)
+                        i = lexQuoted(line, i, c, sink, fString = hashInterpolation && c == '"')
                         prevSignificant = "\""
                     }
                 }
@@ -222,6 +305,24 @@ internal class ScriptLexer private constructor(
                         if (j == i + 1) j = i + 2
                     }
                     sink.add(i, j, TokenKind.PROPERTY)
+                    prevSignificant = line.substring(i, j)
+                    i = j
+                }
+                rubySymbols && c == '@' && i + 1 < n &&
+                    (line[i + 1].isIdentStart() || line[i + 1] == '@') -> {
+                    var j = i + 1
+                    if (line[j] == '@') j++
+                    while (j < n && line[j].isIdentPart()) j++
+                    sink.add(i, j, TokenKind.PROPERTY)
+                    prevSignificant = line.substring(i, j)
+                    i = j
+                }
+                rubySymbols && c == ':' && i + 1 < n && line[i + 1].isIdentStart() &&
+                    prevSignificant !in SYMBOL_BLOCK_PREV -> {
+                    var j = i + 1
+                    while (j < n && line[j].isIdentPart()) j++
+                    if (j < n && line[j] in "?!") j++
+                    sink.add(i, j, TokenKind.CONSTANT)
                     prevSignificant = line.substring(i, j)
                     i = j
                 }
@@ -288,7 +389,137 @@ internal class ScriptLexer private constructor(
                 }
             }
         }
-        return LineResult(sink.build(), LexState.Initial)
+        return LineResult(
+            sink.build(),
+            if (pendingHeredocs.isEmpty()) {
+                LexState.Initial
+            } else {
+                LexState(LexState.Mode.HEREDOC, marker = Heredoc.encodeAll(pendingHeredocs))
+            },
+        )
+    }
+
+    /**
+     * Heredoc opener at [start] (`<<EOF`, `<<-'EOF'`, `<<~SQL`,
+     * `<<<EOT`, `<<<'EOT'`), or null when `<<` is a shift/append
+     * operator here. Returns end index + queued body. Shell shift
+     * inside `((...))`/`$((...))` and Ruby `arr << item` / `1 << 2`
+     * (spaced or after a value) are not openers.
+     */
+    private fun parseHeredocOpener(
+        line: String,
+        start: Int,
+        prevSignificant: String,
+    ): Pair<Int, Heredoc>? {
+        val style = heredocStyle ?: return null
+        var i = start + 2
+        if (style == HeredocStyle.PHP) {
+            if (i >= line.length || line[i] != '<') return null
+            i++
+        } else if (i < line.length && line[i] == '<') {
+            return null // <<< herestring (shell) / shift chain
+        }
+        var strip = 0
+        if (style != HeredocStyle.PHP && i < line.length && (line[i] == '-' || line[i] == '~')) {
+            if (line[i] == '~' && style != HeredocStyle.RUBY) return null
+            strip = if (line[i] == '~') 2 else 1
+            i++
+        }
+        if (style == HeredocStyle.SHELL || style == HeredocStyle.PHP) {
+            while (i < line.length && (line[i] == ' ' || line[i] == '\t')) i++
+        }
+        var expand = true
+        var quote: Char? = null
+        if (i < line.length && (line[i] == '\'' || line[i] == '"' || line[i] == '`')) {
+            quote = line[i]
+            if (quote == '\'') expand = false
+            i++
+        } else if (style == HeredocStyle.SHELL && i < line.length && line[i] == '\\') {
+            expand = false
+            i++
+        }
+        if (i >= line.length || !(line[i].isLetter() || line[i] == '_')) return null
+        var j = i
+        while (j < line.length && (line[j].isLetterOrDigit() || line[j] == '_')) j++
+        val delimiter = line.substring(i, j)
+        if (quote != null) {
+            if (j >= line.length || line[j] != quote) return null
+            j++
+        }
+        when (style) {
+            HeredocStyle.SHELL -> {
+                // Arithmetic shift: (( a << b )) / $((1 << 2)).
+                val prefix = line.substring(0, start)
+                if (prefix.lastIndexOf("((") > prefix.lastIndexOf("))")) return null
+                if (prevSignificant == "0") return null
+            }
+            HeredocStyle.RUBY -> {
+                // Plain << after a value is append/shift; <<~/<<- is
+                // always a heredoc. Opener must be glued to delimiter.
+                if (strip == 0 && prevSignificant !in HEREDOC_PREV) return null
+            }
+            HeredocStyle.PHP -> Unit
+        }
+        if (style == HeredocStyle.PHP) strip = 2 // PHP 7.3+ indented closing marker
+        return j to Heredoc(delimiter, strip, expand)
+    }
+
+    /** End index of the terminator on [line], or -1 for a body line. */
+    private fun heredocTerminatorEnd(line: String, heredoc: Heredoc): Int {
+        val trimmed = line.trimEnd('\r')
+        val candidate = when (heredoc.strip) {
+            1 -> trimmed.trimStart('\t')
+            2 -> trimmed.trimStart()
+            else -> trimmed
+        }
+        if (!candidate.startsWith(heredoc.delimiter)) return -1
+        val rest = candidate.substring(heredoc.delimiter.length)
+        val restOk = rest.isBlank() ||
+            (heredocStyle == HeredocStyle.PHP && rest.first() in ";),].:")
+        if (!restOk) return -1
+        return trimmed.length - rest.length
+    }
+
+    /** Heredoc body line: string, with expansions split out when unquoted. */
+    private fun lexHeredocBody(line: String, sink: SpanSink, expand: Boolean) {
+        if (!expand) {
+            sink.add(0, line.length, TokenKind.STRING)
+            return
+        }
+        var i = 0
+        var segment = 0
+        while (i < line.length) {
+            val c = line[i]
+            val isExpansion = (c == '$' && i + 1 < line.length &&
+                (line[i + 1].isIdentStart() || line[i + 1] in "{(")) ||
+                (hashInterpolation && c == '#' && i + 1 < line.length && line[i + 1] == '{')
+            if (c == '\\' && i + 1 < line.length) {
+                i += 2
+                continue
+            }
+            if (!isExpansion) {
+                i++
+                continue
+            }
+            sink.add(segment, i, TokenKind.STRING)
+            var j = i + 2
+            when {
+                line[i + 1] == '{' || line[i + 1] == '(' -> {
+                    val close = if (line[i + 1] == '{') '}' else ')'
+                    var depth = 1
+                    while (j < line.length && depth > 0) {
+                        if (line[j] == line[i + 1]) depth++
+                        if (line[j] == close) depth--
+                        j++
+                    }
+                }
+                else -> while (j < line.length && line[j].isIdentPart()) j++
+            }
+            sink.add(i, j, TokenKind.PROPERTY)
+            i = j
+            segment = i
+        }
+        sink.add(segment, line.length, TokenKind.STRING)
     }
 
     private data class CommentClose(val end: Int, val depth: Int)
@@ -332,19 +563,22 @@ internal class ScriptLexer private constructor(
             when {
                 c == '\\' && !shellVariables -> i += 2
                 c == '\\' && quote == '"' -> i += 2
-                fString && c == '{' && i + 1 < line.length && line[i + 1] != '{' -> {
+                fString && ((c == '{' && !hashInterpolation) ||
+                    (hashInterpolation && c == '#' && i + 1 < line.length && line[i + 1] == '{')) &&
+                    i + 1 < line.length && line[i + 1] != '{' -> {
+                    val brace = if (hashInterpolation) i + 1 else i
                     sink.add(segmentStart, i, TokenKind.STRING)
-                    sink.add(i, i + 1, TokenKind.OPERATOR)
+                    sink.add(i, brace + 1, TokenKind.OPERATOR)
                     var depth = 1
-                    var j = i + 1
+                    var j = brace + 1
                     while (j < line.length && depth > 0) {
                         if (line[j] == '{') depth++
                         if (line[j] == '}') depth--
                         j++
                     }
-                    val inner = lex(line.substring(i + 1, maxOf(i + 1, j - 1)), 0, LexState.Initial)
+                    val inner = lex(line.substring(brace + 1, maxOf(brace + 1, j - 1)), 0, LexState.Initial)
                     for (span in inner.spans) {
-                        sink.add(span.start + i + 1, span.end + i + 1, span.kind)
+                        sink.add(span.start + brace + 1, span.end + brace + 1, span.kind)
                     }
                     if (j - 1 > i) sink.add(j - 1, j, TokenKind.OPERATOR)
                     i = j
@@ -462,6 +696,11 @@ internal class ScriptLexer private constructor(
             "(", "[", "{", ",", ";", ":", "=", "==", "!=", "+", "-", "*", "/",
             "return", "yield", "case",
         )
+        private val HEREDOC_PREV = setOf(
+            "", "(", "[", "{", ",", ";", ":", "=", "==", "!=", "+", "-", "*", "/",
+            "return", "yield", "case", "puts", "print", "p",
+        )
+        private val SYMBOL_BLOCK_PREV = setOf(")", "]", "}", "\"", "0")
         private val REGEX_PREV = setOf(
             "", "(", "[", "{", ",", ";", ":", "=", "==", "!=", "===", "!==",
             "+", "-", "*", "/", "%", "&&", "||", "!", "?", "=>", "return",
@@ -588,6 +827,7 @@ internal class ScriptLexer private constructor(
             lineComments = listOf("#"),
             shellVariables = true,
             hashCommentNeedsBoundary = true,
+            heredocStyle = HeredocStyle.SHELL,
         )
 
         val sql: ScriptLexer = ScriptLexer(
@@ -615,5 +855,55 @@ internal class ScriptLexer private constructor(
             blockComments = true,
             caseInsensitiveKeywords = true,
         )
+        val php: ScriptLexer = ScriptLexer(
+            keywords = setOf(
+                "abstract", "and", "array", "as", "break", "callable", "case",
+                "catch", "class", "clone", "const", "continue", "declare",
+                "default", "do", "echo", "else", "elseif", "empty", "enddeclare",
+                "endfor", "endforeach", "endif", "endswitch", "endwhile",
+                "extends", "final", "finally", "fn", "for", "foreach", "function",
+                "global", "goto", "if", "implements", "include", "include_once",
+                "instanceof", "insteadof", "interface", "isset", "list", "match",
+                "namespace", "new", "or", "print", "private", "protected",
+                "public", "readonly", "require", "require_once", "return",
+                "static", "switch", "throw", "try", "unset", "use", "var",
+                "while", "xor", "yield", "enum", "extends", "implements",
+            ),
+            constants = setOf("true", "false", "null", "TRUE", "FALSE", "NULL"),
+            primitiveTypes = setOf(
+                "int", "float", "string", "bool", "array", "object", "mixed",
+                "void", "iterable", "callable", "never", "self", "parent",
+            ),
+            lineComments = listOf("//", "#"),
+            blockComments = true,
+            shellVariables = true,
+            heredocStyle = HeredocStyle.PHP,
+            phpTags = true,
+        )
+
+        val ruby: ScriptLexer = ScriptLexer(
+            keywords = setOf(
+                "alias", "and", "begin", "break", "case", "class", "def",
+                "defined?", "do", "else", "elsif", "end", "ensure", "for", "if",
+                "in", "module", "next", "not", "or", "redo", "rescue", "retry",
+                "return", "self", "super", "then", "undef", "unless", "until",
+                "when", "while", "yield", "require", "require_relative",
+                "include", "extend", "attr_accessor", "attr_reader",
+                "attr_writer", "puts", "print", "p", "raise", "lambda", "proc",
+                "private", "protected", "public",
+            ),
+            constants = setOf("true", "false", "nil", "__FILE__", "__LINE__", "__dir__"),
+            primitiveTypes = setOf(
+                "String", "Integer", "Float", "Array", "Hash", "Symbol",
+                "Numeric", "Object", "Class", "Module", "Exception",
+            ),
+            lineComments = listOf("#"),
+            shellVariables = true,
+            hashCommentNeedsBoundary = true,
+            heredocStyle = HeredocStyle.RUBY,
+            rubySymbols = true,
+            hashInterpolation = true,
+        )
+
     }
 }

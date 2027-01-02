@@ -32,7 +32,7 @@ internal data class LexState(
 ) {
     enum class Mode {
         NORMAL, BLOCK_COMMENT, RAW_STRING, TEXT_BLOCK,
-        MARKUP_COMMENT, CDATA, MARKUP_TAG, FENCE, CSS_COMMENT, EMBEDDED,
+        MARKUP_COMMENT, CDATA, MARKUP_TAG, FENCE, CSS_COMMENT, EMBEDDED, HEREDOC,
     }
 
     companion object {
@@ -69,6 +69,11 @@ internal fun lexerFor(language: SyntaxLanguage): LineLexer = when (language) {
     SyntaxLanguage.SHELL -> ScriptLexer.shell
     SyntaxLanguage.YAML -> YamlLexer
     SyntaxLanguage.SQL -> ScriptLexer.sql
+    SyntaxLanguage.SWIFT -> CFamilyLexer.swift
+    SyntaxLanguage.DART -> CFamilyLexer.dart
+    SyntaxLanguage.PHP -> ScriptLexer.php
+    SyntaxLanguage.RUBY -> ScriptLexer.ruby
+    SyntaxLanguage.TOML -> TomlLexer
 }
 
 /**

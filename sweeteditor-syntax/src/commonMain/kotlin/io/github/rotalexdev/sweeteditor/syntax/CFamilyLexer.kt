@@ -23,6 +23,9 @@ internal class CFamilyLexer private constructor(
     private val preprocessor: Boolean,
     private val stringTemplates: Boolean,
     private val annotations: Boolean,
+    private val rawTripleSingleQuote: Boolean = false,
+    private val templatesAnyQuote: Boolean = false,
+    private val swiftInterpolation: Boolean = false,
 ) : LineLexer {
 
     override fun lex(line: String, lineIndex: Int, start: LexState): LineResult {
@@ -47,6 +50,8 @@ internal class CFamilyLexer private constructor(
             LexState.Mode.RAW_STRING, LexState.Mode.TEXT_BLOCK -> {
                 val terminator = if (state.mode == LexState.Mode.RAW_STRING) {
                     ")" + state.marker + "\""
+                } else if (state.marker.isNotEmpty()) {
+                    state.marker
                 } else {
                     "\"\"\""
                 }
@@ -92,6 +97,15 @@ internal class CFamilyLexer private constructor(
                             LexState(LexState.Mode.BLOCK_COMMENT, close.depth),
                         )
                     }
+                }
+                rawTripleSingleQuote && line.startsWith("'''", i) -> {
+                    val at = line.indexOf("'''", i + 3)
+                    if (at < 0) {
+                        sink.add(i, n, TokenKind.STRING)
+                        return LineResult(sink.build(), LexState(LexState.Mode.TEXT_BLOCK, marker = "'''"))
+                    }
+                    sink.add(i, at + 3, TokenKind.STRING)
+                    i = at + 3
                 }
                 rawTripleQuote && line.startsWith("\"\"\"", i) -> {
                     val at = line.indexOf("\"\"\"", i + 3)
@@ -209,8 +223,8 @@ internal class CFamilyLexer private constructor(
         while (i < line.length) {
             val c = line[i]
             when {
-                c == '\\' -> i += 2
-                stringTemplates && quote == '"' && c == '$' &&
+                c == '\\' && !(swiftInterpolation && i + 1 < line.length && line[i + 1] == '(') -> i += 2
+                stringTemplates && (quote == '"' || templatesAnyQuote) && c == '$' &&
                     i + 1 < line.length && line[i + 1] == '{' -> {
                     sink.add(segmentStart, i, TokenKind.STRING)
                     sink.add(i, i + 2, TokenKind.OPERATOR)
@@ -222,20 +236,54 @@ internal class CFamilyLexer private constructor(
                         j++
                     }
                     // Template body lexed as code on the same line.
-                    val inner = lex(line.substring(i + 2, maxOf(i + 2, j - 1)), 0, LexState.Initial)
+                    val innerText = line.substring(i + 2, maxOf(i + 2, j - 1))
+                    val inner = lex(innerText, 0, LexState.Initial)
                     for (span in inner.spans) {
                         sink.add(span.start + i + 2, span.end + i + 2, span.kind)
+                    }
+                    // A bare interpolated name lexes PLAIN (no span);
+                    // color it as a property so it reads as a value.
+                    if (inner.spans.isEmpty() && innerText.isNotEmpty() &&
+                        innerText.all { it.isIdentPart() }
+                    ) {
+                        sink.add(i + 2, j - 1, TokenKind.PROPERTY)
                     }
                     if (j - 1 > i + 1) sink.add(j - 1, j, TokenKind.OPERATOR)
                     i = j
                     segmentStart = i
                 }
-                stringTemplates && quote == '"' && c == '$' &&
+                stringTemplates && (quote == '"' || templatesAnyQuote) && c == '$' &&
                     i + 1 < line.length && line[i + 1].isIdentStart() -> {
                     sink.add(segmentStart, i, TokenKind.STRING)
                     var j = i + 1
                     while (j < line.length && line[j].isIdentPart()) j++
                     sink.add(i, j, TokenKind.PROPERTY)
+                    i = j
+                    segmentStart = i
+                }
+                swiftInterpolation && c == '\\' && i + 1 < line.length && line[i + 1] == '(' -> {
+                    sink.add(segmentStart, i, TokenKind.STRING)
+                    sink.add(i, i + 2, TokenKind.OPERATOR)
+                    var depth = 1
+                    var j = i + 2
+                    while (j < line.length && depth > 0) {
+                        if (line[j] == '(') depth++
+                        if (line[j] == ')') depth--
+                        j++
+                    }
+                    val innerText = line.substring(i + 2, maxOf(i + 2, j - 1))
+                    val inner = lex(innerText, 0, LexState.Initial)
+                    for (span in inner.spans) {
+                        sink.add(span.start + i + 2, span.end + i + 2, span.kind)
+                    }
+                    // A bare interpolated name lexes PLAIN (no span);
+                    // color it as a property so it reads as a value.
+                    if (inner.spans.isEmpty() && innerText.isNotEmpty() &&
+                        innerText.all { it.isIdentPart() }
+                    ) {
+                        sink.add(i + 2, j - 1, TokenKind.PROPERTY)
+                    }
+                    if (j - 1 > i + 1) sink.add(j - 1, j, TokenKind.OPERATOR)
                     i = j
                     segmentStart = i
                 }
@@ -281,7 +329,10 @@ internal class CFamilyLexer private constructor(
     }
 
     companion object {
-        private val DECLARERS = setOf("fun", "class", "interface", "object", "struct", "enum")
+        private val DECLARERS = setOf(
+            "fun", "func", "class", "interface", "object", "struct", "enum",
+            "extension", "protocol", "actor", "mixin", "typedef",
+        )
 
         val kotLin: CFamilyLexer = CFamilyLexer(
             keywords = setOf(
@@ -377,5 +428,63 @@ internal class CFamilyLexer private constructor(
             stringTemplates = false,
             annotations = false,
         )
+        val swift: CFamilyLexer = CFamilyLexer(
+            keywords = setOf(
+                "associatedtype", "class", "deinit", "enum", "extension", "fileprivate",
+                "func", "import", "init", "inout", "internal", "let", "open", "operator",
+                "private", "precedencegroup", "protocol", "public", "rethrows", "static",
+                "struct", "subscript", "typealias", "var", "break", "case", "catch",
+                "continue", "default", "defer", "do", "else", "fallthrough", "for",
+                "guard", "if", "in", "repeat", "return", "switch", "throw", "where",
+                "while", "as", "await", "is", "self", "Self", "super", "throws", "try",
+                "actor", "async", "some", "any", "nonisolated", "isolated", "macro",
+                "borrowing", "consuming", "sending", "weak", "unowned", "lazy", "final",
+                "override", "required", "convenience", "dynamic", "optional", "mutating",
+                "nonmutating", "indirect", "package",
+            ),
+            constants = setOf("true", "false", "nil"),
+            primitiveTypes = setOf(
+                "Int", "Int8", "Int16", "Int32", "Int64", "UInt", "UInt8", "UInt16",
+                "UInt32", "UInt64", "Double", "Float", "Bool", "String", "Character",
+                "Array", "Dictionary", "Set", "Optional", "Result", "Void", "Never",
+                "Any", "AnyObject", "Error", "Data", "Date", "URL", "UUID",
+            ),
+            nestedBlockComments = true,
+            rawTripleQuote = true,
+            cppRawString = false,
+            preprocessor = false,
+            stringTemplates = false,
+            annotations = true,
+            swiftInterpolation = true,
+        )
+
+        val dart: CFamilyLexer = CFamilyLexer(
+            keywords = setOf(
+                "abstract", "as", "assert", "async", "await", "base", "break", "case",
+                "catch", "class", "const", "continue", "covariant", "default",
+                "deferred", "do", "else", "enum", "export", "extends", "extension",
+                "external", "factory", "final", "finally", "for", "get", "hide", "if",
+                "implements", "import", "in", "interface", "is", "late", "library",
+                "mixin", "new", "of", "on", "operator", "part", "required", "rethrow",
+                "return", "sealed", "set", "show", "static", "super", "switch", "sync",
+                "this", "throw", "try", "type", "typedef", "var", "when", "while",
+                "with", "yield",
+            ),
+            constants = setOf("true", "false", "null"),
+            primitiveTypes = setOf(
+                "int", "double", "num", "bool", "String", "List", "Map", "Set",
+                "Iterable", "Future", "Stream", "void", "dynamic", "Object", "Never",
+                "Record", "Function", "Symbol", "Type", "Runes",
+            ),
+            nestedBlockComments = false,
+            rawTripleQuote = true,
+            cppRawString = false,
+            preprocessor = false,
+            stringTemplates = true,
+            annotations = true,
+            rawTripleSingleQuote = true,
+            templatesAnyQuote = true,
+        )
+
     }
 }

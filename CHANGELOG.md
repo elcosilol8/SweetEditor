@@ -1,5 +1,21 @@
 # Changelog
 ## Unreleased
+- Heredocs, syntax folding, five more languages: Shell/Ruby/PHP
+  heredocs are cross-line lexer state (quoted delimiters without
+  expansion, `<<-` tab-strip, Ruby `<<~` squiggly, PHP nowdoc and
+  indented closing, multiple queued bodies; herestrings/shifts/
+  appends are not openers) with incremental resync inside bodies.
+  New `SyntaxFoldProvider` (`highlighter.foldProvider()`) derives
+  folds from the lexers: brackets in strings/comments never fold,
+  heredocs/block comments/raw strings/fences fold as units, markup
+  by tag nesting, Python/YAML by indentation, Markdown by heading,
+  Shell/Ruby keyword blocks. New lexers: Swift (nested comments,
+  `\(...)` interpolation), Dart (templates in both quotes, triple
+  strings), PHP (`<?php`, `$vars`, heredoc/nowdoc), Ruby (symbols,
+  `@ivars`, `#{}` , `=begin`/`=end`, heredocs) and TOML (tables,
+  keys, dates, multi-line strings) — 22 languages total. Sample
+  selector gained Shell/PHP/Ruby/TOML/Swift/Dart documents and
+  folds through the syntax provider. Tests: `HeredocFoldTest`.
 - Syntax embedded languages + more languages: HTML `<script>` bodies
   now lex as JavaScript (TypeScript/JSON by `type=`), `<style>` as
   CSS, and Markdown fences with a known info string lex their body
