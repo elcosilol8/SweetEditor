@@ -90,3 +90,47 @@ baseline. Worse: jump cost grows with distance — 10 jumps of
 ~11k lines took 198 s (~20 s/jump), so a far goto-line on a
 100k-line file effectively hangs inside the core. Fixing that is
 core-side work; the test gates only page-sized jumps.
+
+## Far goto-line: root cause (investigated 2027-01-02, core read-only)
+
+`gotoPosition` / `scrollToLine` in the compiled core
+(`external/SweetEditor/src/editor_core.cpp`, MIT submodule — read for
+this investigation, not modified) lay out **every** line from 0 to
+the target before reading the target's `start_y`:
+
+```cpp
+for (size_t i = 0; i <= line; ++i) {
+  m_text_layout_->layoutLine(i, logical_lines[i]);
+}
+```
+
+`layoutLine` (`src/layout.cpp`) is cheap for an already-laid-out
+line, but a line never visited since load/edit is layout-dirty, so
+the first far jump pays full visual-line construction for every
+intervening line: run splitting plus a host measurer callback per
+run (JNI crossing on Android/JVM, ccall on web). That is why cost
+grows with distance (~1.2 s per 1k lines, ~20 s per 11k lines
+measured) and why repeat jumps over already-visited territory are
+fast. It is not the measurer crossing itself (the width-cache
+experiment above) and not logging.
+
+The exact `start_y` genuinely depends on every previous line's
+height (wrap, CodeLens rows, folds, diff rows), so an exact jump
+cannot skip unknown heights — but the core already has the
+machinery for an approximate one: `ensurePrefixIndexUpTo` +
+`estimateLogicalLineHeight` build a prefix index from estimated
+heights without laying lines out, and `estimateContentMetrics_`
+already uses it for content height. Proposed core fix (upstream,
+not done here): `scrollToLine` resolves `target_y` from the prefix
+index, lays out only the target's neighbourhood, and lets the
+visible-range layout correct the estimate as real heights land
+(scroll anchoring on the target line so the view does not drift).
+Until then a far goto on a huge file is effectively a hang.
+
+Host guidance with the current core: prefer pixel `setScroll`
+(estimated `line * lineHeight`) plus `setCursor` for far jumps in
+very large files and accept estimate drift, or page-sized
+`scrollToLine` steps; reserve exact `gotoPosition` for files where
+the intervening lines are already laid out. The view itself only
+uses `ensureCursorVisible` after caret moves, which does not scan
+from line 0.

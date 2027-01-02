@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.rotalexdev.sweeteditor.core.BasicSyntaxProvider
 import io.github.rotalexdev.sweeteditor.core.BraceFoldProvider
+import io.github.rotalexdev.sweeteditor.core.CodeLens
 import io.github.rotalexdev.sweeteditor.core.CompletionItem
 import io.github.rotalexdev.sweeteditor.core.CompletionProvider
 import io.github.rotalexdev.sweeteditor.core.CoreRenderModel
@@ -85,6 +86,7 @@ import io.github.rotalexdev.sweeteditor.core.Diagnostic
 import io.github.rotalexdev.sweeteditor.core.EditorClipboard
 import io.github.rotalexdev.sweeteditor.core.EditorLink
 import io.github.rotalexdev.sweeteditor.core.FoldProvider
+import io.github.rotalexdev.sweeteditor.core.GutterIcon
 import io.github.rotalexdev.sweeteditor.core.SpanLayer
 import io.github.rotalexdev.sweeteditor.core.SweetEditorState
 import io.github.rotalexdev.sweeteditor.core.SyntaxProvider
@@ -150,6 +152,11 @@ import kotlinx.coroutines.delay
  * raises the Material 3 diagnostic card (message/source, which the
  * core never receives) with F8 / Shift+F8 jumping between problems
  * (also read-only; Escape dismisses the card until the caret moves),
+ * hovering a diagnostic with the mouse raises the same card without
+ * moving the caret, clicking a CodeLens label or a gutter icon
+ * reports it through [onCodeLensClick] / [onGutterIconClick]
+ * (hit-tested against the core frame, caret untouched), and the
+ * pointer turns into a hand over those clickables,
  * and the caret blinks while editable and focused. A touch drag-select
  * shows a magnifier over the finger, and holding the drag pointer at
  * a viewport edge autoscrolls while extending the selection.
@@ -172,8 +179,12 @@ import kotlinx.coroutines.delay
  * changes, so they must be cheap and side-effect free; swapping a
  * provider instance re-feeds the core on the next frame.
  * [diagnosticCard] is the same kind of slot as [completionPopup]:
- * it receives the diagnostics under the caret plus previous / next /
- * dismiss callbacks, and defaults to [SweetEditorDiagnosticCard].
+ * it receives the diagnostics under the caret (or under the mouse
+ * hover) plus previous / next / dismiss callbacks, and defaults to
+ * [SweetEditorDiagnosticCard]. [onLinkClick], [onCodeLensClick] and
+ * [onGutterIconClick] are plain host callbacks; null means the
+ * decoration is display-only and clicks fall through to caret
+ * placement.
  */
 @Composable
 public fun SweetEditorView(
@@ -186,6 +197,8 @@ public fun SweetEditorView(
     syntaxProvider: SyntaxProvider? = BasicSyntaxProvider,
     foldProvider: FoldProvider? = BraceFoldProvider,
     onLinkClick: ((EditorLink) -> Unit)? = null,
+    onCodeLensClick: ((CodeLens) -> Unit)? = null,
+    onGutterIconClick: ((GutterIcon) -> Unit)? = null,
     completionPopup: @Composable (List<CompletionItem>, Int, (CompletionItem) -> Unit) -> Unit =
         { items, selectedIndex, onPick -> CompletionPopup(items, selectedIndex, onPick) },
     diagnosticCard: @Composable (List<Diagnostic>, () -> Unit, () -> Unit, () -> Unit) -> Unit =
@@ -223,6 +236,14 @@ public fun SweetEditorView(
     // Caret position where the user dismissed the diagnostic card;
     // moving the caret clears it, so the card can return.
     var diagnosticDismissedAt by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    // Mouse hover over a diagnostic: document position + viewport
+    // anchor of the hovered row, so the card can float there without
+    // moving the caret. Null when not hovering a diagnostic.
+    var hoverDiagnosticAt by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var hoverAnchor by remember { mutableStateOf(Offset.Zero) }
+    var hoverDismissedAt by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    // Hand pointer while the mouse is over a clickable decoration.
+    var hoverClickable by remember { mutableStateOf(false) }
     var cursorBlinkOn by remember { mutableStateOf(true) }
     // Core animation scheduling: the last action result's flags/delay.
     // Nonzero flags keep the tick loop below alive; zero stops it.
@@ -628,9 +649,20 @@ public fun SweetEditorView(
         state.cursor.line,
         state.cursor.col,
     )
-    val diagnosticCardVisible = caretDiagnostics.isNotEmpty() &&
-        diagnosticDismissedAt != (state.cursor.line to state.cursor.col) &&
+    // Hover wins over the caret card: the mouse is where the user is
+    // looking. Both feed the same slot; only the anchor differs.
+    val hoverDiagnostics = hoverDiagnosticAt?.let { (line, col) ->
+        diagnosticsAt(state.decorations.diagnostics, line, col)
+    }.orEmpty()
+    val hoverCardVisible = hoverDiagnostics.isNotEmpty() &&
+        hoverDismissedAt != hoverDiagnosticAt &&
         !completionVisible && !selectionToolbarVisible && !searchVisible
+    val shownDiagnostics = if (hoverCardVisible) hoverDiagnostics else caretDiagnostics
+    val diagnosticCardVisible = hoverCardVisible || (
+        caretDiagnostics.isNotEmpty() &&
+            diagnosticDismissedAt != (state.cursor.line to state.cursor.col) &&
+            !completionVisible && !selectionToolbarVisible && !searchVisible
+        )
     LaunchedEffect(state.cursor) {
         if (diagnosticDismissedAt != (state.cursor.line to state.cursor.col)) {
             diagnosticDismissedAt = null
@@ -641,7 +673,7 @@ public fun SweetEditorView(
         // Base on the shown problem's start, not the caret inside it,
         // so previous/next leave the current problem instead of
         // landing back on it (see adjacentDiagnostic).
-        val base = caretDiagnostics.minWithOrNull(compareBy({ it.line }, { it.start }))
+        val base = shownDiagnostics.minWithOrNull(compareBy({ it.line }, { it.start }))
         val target = adjacentDiagnostic(
             state.decorations.diagnostics,
             base?.line ?: state.cursor.line,
@@ -649,6 +681,7 @@ public fun SweetEditorView(
             forward,
         ) ?: return
         diagnosticDismissedAt = null
+        hoverDismissedAt = null
         selectionToolbarVisible = false
         active.setCursor(target.line, target.start)
         active.ensureCursorVisible()
@@ -870,7 +903,9 @@ public fun SweetEditorView(
                                         "column ${state.cursor.col + 1}"
                                 }
                         }
-                        .pointerHoverIcon(PointerIcon.Text)
+                        .pointerHoverIcon(
+                            if (hoverClickable) PointerIcon.Hand else PointerIcon.Text,
+                        )
                         .focusable()
                         .onPreviewKeyEvent { event ->
                             if (event.type != KeyEventType.KeyDown) {
@@ -888,6 +923,7 @@ public fun SweetEditorView(
                             if (event.key == Key.Escape && diagnosticCardVisible) {
                                 diagnosticDismissedAt =
                                     state.cursor.line to state.cursor.col
+                                hoverDismissedAt = hoverDiagnosticAt
                                 return@onPreviewKeyEvent true
                             }
                             if (event.key == Key.F8 &&
@@ -1052,6 +1088,60 @@ public fun SweetEditorView(
                             handled
                         }
                         .pointerInput(session, density, lineHeight) {
+                            // Mouse hover: diagnostics under the
+                            // pointer raise the card anchored to the
+                            // hovered row (caret untouched), and
+                            // clickable decorations get a hand
+                            // cursor. Touch/stylus moves are ignored:
+                            // hover is a mouse concept, touch already
+                            // has tap-to-caret + the caret card.
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull()
+                                    when {
+                                        event.type == PointerEventType.Exit ||
+                                            change == null -> {
+                                            hoverDiagnosticAt = null
+                                            hoverClickable = false
+                                        }
+                                        event.type == PointerEventType.Move &&
+                                            change.type == PointerType.Mouse -> {
+                                            val model = currentCoreModel
+                                            val offset = change.position
+                                            val position = model?.positionAt(offset)
+                                            val diagnostics = position?.let { (l, c) ->
+                                                diagnosticsAt(
+                                                    state.decorations.diagnostics, l, c,
+                                                )
+                                            }.orEmpty()
+                                            hoverDiagnosticAt =
+                                                if (diagnostics.isEmpty()) null else position
+                                            if (diagnostics.isNotEmpty() && model != null) {
+                                                val rowHeightPx = lineHeight * density
+                                                val anchorY = nearestRowAnchor(
+                                                    model, offset.y,
+                                                )?.second ?: offset.y
+                                                hoverAnchor = Offset(
+                                                    offset.x,
+                                                    anchorY - rowHeightPx,
+                                                )
+                                            }
+                                            hoverClickable = model != null &&
+                                                isOverClickableDecoration(
+                                                    model,
+                                                    state.decorations.codeLens,
+                                                    state.decorations.gutterIcons,
+                                                    offset.x,
+                                                    offset.y,
+                                                    lineHeight * density,
+                                                )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        .pointerInput(session, density, lineHeight) {
                             // Mouse wheel: forwarded to the core as a
                             // MOUSE_WHEEL gesture in both modes; the
                             // core owns scroll position, clamping and
@@ -1140,11 +1230,45 @@ public fun SweetEditorView(
                             ) { offset ->
                                 selectionToolbarVisible = false
                                 focusRequester.requestFocus()
+                                // Clickable decorations first: a
+                                // CodeLens label or gutter icon click
+                                // is a host command, not caret
+                                // placement. Null callback = display
+                                // only, the tap falls through.
+                                val model = currentCoreModel
+                                val lens = if (model != null && onCodeLensClick != null) {
+                                    codeLensAt(
+                                        model,
+                                        state.decorations.codeLens,
+                                        offset.x,
+                                        offset.y,
+                                        lineHeight * density,
+                                        slopPx = 6f * density,
+                                    )
+                                } else {
+                                    null
+                                }
+                                val gutterIcon =
+                                    if (model != null && onGutterIconClick != null) {
+                                        gutterIconAt(
+                                            model,
+                                            state.decorations.gutterIcons,
+                                            offset.x,
+                                            offset.y,
+                                            slopPx = 6f * density,
+                                        )
+                                    } else {
+                                        null
+                                    }
                                 val marker = currentCoreModel?.foldMarkers?.firstOrNull { m ->
                                     offset.x in (m.x - 12f)..(m.x + m.width + 12f) &&
                                         offset.y in (m.y - 12f)..(m.y + m.height + 12f)
                                 }
-                                if (marker != null) {
+                                if (lens != null) {
+                                    onCodeLensClick?.invoke(lens)
+                                } else if (gutterIcon != null) {
+                                    onGutterIconClick?.invoke(gutterIcon)
+                                } else if (marker != null) {
                                     foldedStarts = if (marker.logicalLine in foldedStarts) {
                                         foldedStarts - marker.logicalLine
                                     } else {
@@ -1429,9 +1553,21 @@ public fun SweetEditorView(
                     // to the viewport; measured size feeds next frame.
                     val model = coreModel
                     val cardOffset = diagnosticCardOffset(
-                        anchorX = model?.cursor?.x ?: viewport.width / 2f,
-                        lineTop = model?.cursor?.y ?: 0f,
-                        lineBottom = model?.let { it.cursor.y + it.cursor.height } ?: 0f,
+                        anchorX = if (hoverCardVisible) {
+                            hoverAnchor.x
+                        } else {
+                            model?.cursor?.x ?: viewport.width / 2f
+                        },
+                        lineTop = if (hoverCardVisible) {
+                            hoverAnchor.y
+                        } else {
+                            model?.cursor?.y ?: 0f
+                        },
+                        lineBottom = if (hoverCardVisible) {
+                            hoverAnchor.y + lineHeight * density
+                        } else {
+                            model?.let { it.cursor.y + it.cursor.height } ?: 0f
+                        },
                         cardWidth = if (diagnosticCardSize.width > 0) {
                             diagnosticCardSize.width.toFloat()
                         } else {
@@ -1456,12 +1592,13 @@ public fun SweetEditorView(
                             .onSizeChanged { diagnosticCardSize = it },
                     ) {
                         diagnosticCard(
-                            caretDiagnostics,
+                            shownDiagnostics,
                             { navigateDiagnostic(forward = false) },
                             { navigateDiagnostic(forward = true) },
                             {
                                 diagnosticDismissedAt =
                                     state.cursor.line to state.cursor.col
+                                hoverDismissedAt = hoverDiagnosticAt
                             },
                         )
                     }

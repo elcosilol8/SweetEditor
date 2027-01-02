@@ -130,6 +130,21 @@ internal fun DrawScope.drawCoreRenderModel(
             strokeWidth = 1f,
         )
     }
+    // Gutter decoration icons: the core resolved their rectangles;
+    // the host icon id has no glyph mapping in the wrapper, so paint
+    // a filled marker dot centered in the core rectangle (clickable
+    // through onGutterIconClick). Drawing nothing would make the
+    // decoration invisible while still occupying gutter width.
+    for (icon in model.gutterIcons) {
+        val radius = minOf(icon.width, icon.height) * 0.32f
+        if (radius > 0f) {
+            drawCircle(
+                color = theme.number,
+                radius = radius,
+                center = Offset(icon.x + icon.width / 2f, icon.y + icon.height / 2f),
+            )
+        }
+    }
     for (marker in model.foldMarkers) {
         val glyph = if (marker.foldState == 2) ">" else "v"
         val layout = measurer.measure(glyph, baseStyle.copy(color = theme.gutter))

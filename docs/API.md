@@ -70,6 +70,15 @@ source and position, with previous/next/close; F8 / Shift+F8 jump
 between problems (also read-only), Escape dismisses until the caret
 moves. The `diagnosticCard` slot replaces the card; pure helpers
 `diagnosticsAt` and `adjacentDiagnostic` expose the same rules.
+Hovering a diagnostic with the mouse raises the same card anchored
+to the hovered row without moving the caret. Clickable decorations
+report through host callbacks: `onLinkClick(EditorLink)`,
+`onCodeLensClick(CodeLens)` and `onGutterIconClick(GutterIcon)`,
+hit-tested against the core frame (caret untouched, hand pointer
+over clickables); a null callback makes that decoration
+display-only and clicks fall through to caret placement. Gutter
+icons paint as marker dots in their core-resolved rectangles (the
+wrapper has no host glyph mapping for icon ids).
 
 ## State (`sweeteditor-core`)
 

@@ -1,5 +1,15 @@
 # Changelog
 ## Unreleased
+- Hover + clickable decorations: hovering a diagnostic with the
+  mouse raises the diagnostic card anchored to the hovered row
+  without moving the caret; clicking a CodeLens label or gutter
+  icon reports through new `onCodeLensClick` / `onGutterIconClick`
+  callbacks (hit-tested against the core frame, hand pointer over
+  clickables, gutter icons now painted as marker dots).
+- Perf investigation: far goto-line cost traced in the core
+  (`scrollToLine` lays out every line from 0 to the target);
+  root cause, proposed core fix and host guidance in
+  docs/PERFORMANCE.md. No core code changed.
 - Diagnostic card: caret on a diagnostic shows a Material 3 card
   (severity, message, source, position) with previous/next/close;
   F8 / Shift+F8 navigate problems, Escape dismisses. Slot

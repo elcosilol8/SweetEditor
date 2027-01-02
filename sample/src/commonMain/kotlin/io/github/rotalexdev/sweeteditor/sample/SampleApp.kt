@@ -36,6 +36,7 @@ import io.github.rotalexdev.sweeteditor.core.EditorDecorations
 import io.github.rotalexdev.sweeteditor.core.EditorDocument
 import io.github.rotalexdev.sweeteditor.core.EditorLink
 import io.github.rotalexdev.sweeteditor.core.GhostText
+import io.github.rotalexdev.sweeteditor.core.GutterIcon
 import io.github.rotalexdev.sweeteditor.core.InlayHint
 import io.github.rotalexdev.sweeteditor.core.SweetEditorState
 
@@ -140,6 +141,7 @@ public fun SampleApp(modifier: Modifier = Modifier) {
                 inlayHints = listOf(InlayHint(line = 10, col = 14, text = ": String")),
                 ghostText = listOf(GhostText(line = 11, col = 19, text = " // prints the greeting")),
                 codeLens = listOf(CodeLens(line = 9, title = "Run main", commandId = "sample.run")),
+                gutterIcons = listOf(GutterIcon(line = 9, iconId = 1, tooltip = "breakpoint")),
                 links = listOf(
                     EditorLink(
                         line = 2,
@@ -217,6 +219,8 @@ public fun SampleApp(modifier: Modifier = Modifier) {
             editable = editable,
             completionProvider = SampleCompletionProvider,
             onLinkClick = { link -> status = "Link: ${link.target}" },
+            onCodeLensClick = { lens -> status = "CodeLens: ${lens.commandId}" },
+            onGutterIconClick = { icon -> status = "Gutter icon ${icon.iconId} on line ${icon.line + 1}" },
         )
         if (status.isNotEmpty()) {
             BasicText(
