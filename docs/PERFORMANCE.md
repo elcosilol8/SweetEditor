@@ -76,3 +76,12 @@ untouched here on purpose.
   memory measurement, no comparison baseline stored anywhere.
 - The measurer is synthetic; a real Compose text measurer adds its own
   cost on top of what is measured here.
+
+## Measured finding (2027-01-02, CI)
+
+First run: open 52 ms, render x60 12 ms, search 78 ms, edit 1.5 s —
+but 100 scroll jumps took 118 s (~1.2 s/jump): the core re-measures
+every line for content metrics on each jump, and each measurement
+crossed JNI with a fresh string. The JNI shim now caches widths per
+session by (text, style) — exact because the measurer is immutable
+for the session's life — capped at 262144 entries.
