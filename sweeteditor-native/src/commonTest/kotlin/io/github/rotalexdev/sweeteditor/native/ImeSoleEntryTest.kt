@@ -37,8 +37,9 @@ class ImeSoleEntryTest {
             s.setCursor(0, 2)
             val id = decodeImeState(assertNotNull(s.imeBeginSession(0))).sessionId
             assertTrue(id != 0L, "core must issue an IME session id")
+            var sessionId = id
             fun apply(vararg commands: CoreImeCommand) {
-                s.imeApplyCommands(encodeImeCommandBatch(id, commands.toList()))
+                s.imeApplyCommands(encodeImeCommandBatch(sessionId, commands.toList()))
             }
             fun range(start: Long, end: Long) =
                 CoreImeOffsetRange(coordinateSpace = 0, startUtf16 = start, endUtf16 = end)
@@ -76,14 +77,17 @@ class ImeSoleEntryTest {
                 cmd(4, 2, 4),
             )
             assertEquals("abyz", s.text, "commit must not duplicate the composition")
-            // Plain typing as COMMIT_TEXT over the caret range.
+            // Plain typing as COMMIT_TEXT; finish may close the
+            // session, so begin a fresh one first.
+            sessionId = decodeImeState(assertNotNull(s.imeBeginSession(0))).sessionId
+            s.setCursor(0, 4)
             apply(cmd(3, -1, -1, "!", caret = 5))
             assertEquals("abyz!", s.text)
             // Deletion as COMMIT_TEXT with empty text over the range.
             s.setCursor(0, 5)
             apply(CoreImeCommand(kind = 6, deleteBefore = 1, selectionAfter = CoreImeSelection(0, 4, 4, 0)))
             assertEquals("abyz", s.text)
-            s.imeEndSession(id)
+            s.imeEndSession(sessionId)
 
             // Previously untested families against the real core.
             s.setCursor(0, 0)
