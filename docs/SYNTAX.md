@@ -27,8 +27,10 @@ dependencies beyond `:sweeteditor-core`.
 
 Kotlin, Java, C, C++, XML, HTML, JSON, CSS, Markdown, JavaScript,
 TypeScript, Python, Rust, Go, Shell, YAML, SQL, Swift, Dart, PHP,
-Ruby and TOML (`SyntaxLanguage`, with `fromId` aliases and
-`detect(fileName)`, including `Gemfile`/`Cargo.toml`-style names).
+Ruby, TOML, Lua, Scala, Groovy and Haskell (26 languages;
+`SyntaxLanguage`, with `fromId` aliases and `detect(fileName)`,
+including `Gemfile`/`Cargo.toml`-style names and `build.gradle` /
+`build.sbt` by extension).
 
 Coverage per family: keywords, types, functions (call/declaration),
 properties, annotations/decorators, operators, punctuation, constants
@@ -37,7 +39,8 @@ underscores/suffixes), strings with escapes, Kotlin `${}`/`$name`
 templates, JS/TS template literals with `${}` interpolation, Python
 f-strings and triple-quoted strings, raw strings (Kotlin triple-quote,
 Java text blocks, C++ `R"delim()"`, Rust `r#"..."#`, Go backticks),
-line/block comments (nested in Kotlin and Rust), C/C++ preprocessor
+line/block comments (nested in Kotlin, Rust, Scala and Haskell),
+C/C++ preprocessor
 lines, XML/HTML tags/attributes/entities/comments/CDATA, JSON keys
 vs values, CSS selectors/properties/values/at-rules/hex colors,
 Markdown headings/emphasis/code/links/lists/quotes/fences, JS regex
@@ -47,8 +50,26 @@ block scalars, SQL keywords case-insensitively, Swift `\(...)`
 interpolation and nested block comments, Dart `$name`/`${}`
 templates in both quote kinds and triple-quoted strings, PHP
 `<?php` tags and `$variables`, Ruby symbols/`@ivars`/`#{}` and
-`=begin`/`=end` blocks, and TOML tables/keys/dates/multi-line
-strings.
+`=begin`/`=end` blocks, TOML tables/keys/dates/multi-line
+strings, Lua `--` comments, `--[[ ]]`/`--[==[ ]==]` long comments
+and `[[ ]]` long strings with `=` levels (cross-line state; table
+indexing `t[1]` is not a string), Scala `s`/`f`/`raw` interpolators
+(plain strings do not interpolate), symbol literals and backtick
+identifiers, Groovy GStrings (`$name`, `$person.name`, `${}`) in
+double/triple-double quotes only, slashy `/.../` and dollar-slashy
+`$/.../$` strings (previous-token context, like JS regex vs
+division) and `1.5G`/`10I` number suffixes, and Haskell `--`
+comments (`-->` stays an operator), nested `{- -}` comments,
+`{-# #-}` pragmas, char literals vs prime identifiers (`foldl'`)
+and backtick infix operators.
+
+Declared limits for these four: Scala custom interpolators
+(`json"..."`) lex as plain strings; Groovy slashy strings use
+previous-token context and a GString interpolation that opens on a
+continuation line of a triple/slashy string is string-colored
+(the opening line splits `${}`/`$name`); Lua standalone
+`do ... end` does not fold (see below); Haskell classification is
+lexical (layout is indentation folding, not a parse).
 
 Heredocs are cross-line state in Shell (`<<EOF`, `<<-'EOF'` with
 tab-stripped terminator, multiple queued bodies on one line,
@@ -85,11 +106,31 @@ of raw brace counting: brackets inside strings/comments never
 fold, heredoc bodies, block comments, raw/triple strings and
 Markdown fences fold as units (from lexer start/end states, so
 folding cannot disagree with highlighting), XML/HTML folds by tag
-nesting (void/self-closing tags never open), Python/YAML by
-indentation, Markdown by heading section, and Shell/Ruby keyword
-blocks (`if`/`fi`, `def`/`end`, ...) by keyword matching over
-unmasked words. Wire it as the view's `foldProvider`; the core
+nesting (void/self-closing tags never open), Python/YAML/Haskell
+by indentation (Haskell also folds brackets), Markdown by heading
+section, and Shell/Ruby/Lua keyword blocks (`if`/`fi`, `def`/`end`,
+`function`/`end`, `repeat`/`until`, ...) by keyword matching over
+unmasked words. Lua `do` is not an opener: `for ... do` /
+`while ... do` share one `end` with the loop, so a standalone
+`do ... end` block does not fold. Scala/Groovy fold by brackets
+like the other C-family languages. Wire it as the view's `foldProvider`; the core
 still owns folded state and hidden-line layout.
+
+## Structure: indent guides and bracket matching
+
+`SyntaxStructureProvider` (or `highlighter.structureProvider()`)
+derives structure from the same lexers: indent guides per level
+(blank lines bridge a run, single-line runs get no guide, tabs
+count as tab stops), bracket-branch guides for switch-like blocks
+(a multi-line brace pair with at least two direct `case`/`default`
+labels), and caret bracket matching (bracket at the caret, else
+immediately before it; brackets inside strings/comments/heredocs
+never match, markup pairs by tag so angle brackets never match).
+Wire it as the view's `structureProvider`; the core paints the
+guides and the matched pair, gated by the `indentGuides` /
+`bracketMatching` options. With no known language, indent guides
+still compute from leading whitespace but bracket matching returns
+null instead of guessing.
 
 ## API (DSL)
 
@@ -127,9 +168,13 @@ the editor follows the app's light/dark/dynamic color.
 
 ## Tests
 
-Golden spans per language (`SyntaxGoldenTest`), embedded
+Golden spans per language (`SyntaxGoldenTest`), indent guides /
+bracket matching / switch branch guides (`SyntaxGuidesTest`),
+embedded
 script/style/fence lexing (`EmbeddedSyntaxTest`), heredocs +
 syntax folding + Swift/Dart/PHP/Ruby/TOML goldens
-(`HeredocFoldTest`), incremental correctness (`IncrementalTest`),
+(`HeredocFoldTest`), Lua/Scala/Groovy/Haskell goldens + folds
+(`LuaScalaGroovyHaskellTest`), incremental correctness
+(`IncrementalTest`),
 100k-line perf tripwire (`SyntaxPerfTest`, JVM). CI runs the module on JVM, JS/Node,
 Wasm/Node, Android compile, iOS compile + simulator tests, and Dokka.

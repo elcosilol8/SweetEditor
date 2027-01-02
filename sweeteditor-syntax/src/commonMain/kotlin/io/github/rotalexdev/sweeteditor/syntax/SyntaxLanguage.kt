@@ -35,6 +35,10 @@ public enum class SyntaxLanguage(
     PHP("php", setOf("php", "phtml")),
     RUBY("ruby", setOf("rb", "rake", "gemspec")),
     TOML("toml", setOf("toml")),
+    LUA("lua", setOf("lua")),
+    SCALA("scala", setOf("scala", "sc", "sbt")),
+    GROOVY("groovy", setOf("groovy", "gradle", "gvy", "gy", "gsh")),
+    HASKELL("haskell", setOf("hs", "lhs", "hsc")),
     ;
 
     public companion object {
@@ -62,6 +66,10 @@ public enum class SyntaxLanguage(
             "php", "phtml" -> PHP
             "ruby", "rb", "rake", "gemspec" -> RUBY
             "toml" -> TOML
+            "lua" -> LUA
+            "scala", "sc", "sbt" -> SCALA
+            "groovy", "gradle", "gvy", "gy", "gsh" -> GROOVY
+            "haskell", "hs", "lhs", "hsc" -> HASKELL
             else -> null
         }
 

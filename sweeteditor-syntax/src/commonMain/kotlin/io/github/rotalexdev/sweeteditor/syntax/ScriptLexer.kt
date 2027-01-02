@@ -4,7 +4,8 @@ import io.github.rotalexdev.sweeteditor.core.TokenKind
 
 /**
  * Lexer for the script/system languages (JavaScript, TypeScript,
- * Python, Rust, Go, Shell, SQL): one state machine, per-language
+ * Python, Rust, Go, Shell, SQL, PHP, Ruby, Lua, Haskell): one state
+ * machine, per-language
  * keyword/constant/type sets and feature flags, mirroring
  * [CFamilyLexer]'s shape so embedded `<script>` bodies and Markdown
  * fences reuse exactly the top-level lexing.
@@ -40,6 +41,14 @@ internal class ScriptLexer private constructor(
     private val rubySymbols: Boolean = false,
     private val hashInterpolation: Boolean = false,
     private val phpTags: Boolean = false,
+    private val blockCommentStart: String = "/*",
+    private val blockCommentEnd: String = "*/",
+    private val luaLongBrackets: Boolean = false,
+    private val dashCommentOperatorGuard: Boolean = false,
+    private val primeIdentifiers: Boolean = false,
+    private val backtickInfixOperators: Boolean = false,
+    private val pragmaComments: Boolean = false,
+    private val builtinFunctions: Set<String> = emptySet(),
 ) : LineLexer {
 
     /** Heredoc syntax family; bodies queue in [LexState.marker]. */
@@ -102,15 +111,29 @@ internal class ScriptLexer private constructor(
                         if (line.startsWith("=end")) LexState.Initial else state,
                     )
                 }
-                val close = scanBlockComment(line, 0, state.depth)
-                sink.add(0, close.end, TokenKind.COMMENT)
-                i = close.end
-                state = if (close.depth > 0) {
-                    LexState(LexState.Mode.BLOCK_COMMENT, close.depth)
+                if (state.marker.isNotEmpty()) {
+                    // Explicit terminator: Lua `--[[ ]]` long comment
+                    // or Haskell `{-# #-}` pragma spanning lines.
+                    val at = line.indexOf(state.marker)
+                    if (at < 0) {
+                        sink.add(0, n, TokenKind.COMMENT)
+                        return LineResult(sink.build(), state)
+                    }
+                    sink.add(0, at + state.marker.length, TokenKind.COMMENT)
+                    i = at + state.marker.length
+                    state = LexState.Initial
+                    if (i >= n) return LineResult(sink.build(), state)
                 } else {
-                    LexState.Initial
+                    val close = scanBlockComment(line, 0, state.depth)
+                    sink.add(0, close.end, TokenKind.COMMENT)
+                    i = close.end
+                    state = if (close.depth > 0) {
+                        LexState(LexState.Mode.BLOCK_COMMENT, close.depth)
+                    } else {
+                        LexState.Initial
+                    }
+                    if (i >= n) return LineResult(sink.build(), state)
                 }
-                if (i >= n) return LineResult(sink.build(), state)
             }
             LexState.Mode.TEXT_BLOCK, LexState.Mode.RAW_STRING -> {
                 // marker holds the exact terminator (```, ''', "#, ...).
@@ -133,7 +156,12 @@ internal class ScriptLexer private constructor(
             val comment = lineComments.firstOrNull { token ->
                 line.startsWith(token, i) &&
                     (!hashCommentNeedsBoundary || token != "#" || i == 0 ||
-                        line[i - 1].isWhitespace() || line[i - 1] in ";|&()")
+                        line[i - 1].isWhitespace() || line[i - 1] in ";|&()") &&
+                    // Haskell: `-->` is an operator, not a comment;
+                    // `--` only comments before a non-symbol (or a
+                    // run of dashes, the `---` comment form).
+                    (!dashCommentOperatorGuard || token != "--" || i + 2 >= n ||
+                        line[i + 2] == '-' || line[i + 2] !in "!#$%&*+./<=>?@\\^|-~:")
             }
             when {
                 c.isWhitespace() -> i++
@@ -164,12 +192,68 @@ internal class ScriptLexer private constructor(
                     prevSignificant = "\""
                     i = end
                 }
+                pragmaComments && line.startsWith("{-#", i) -> {
+                    val at = line.indexOf("#-}", i + 3)
+                    if (at < 0) {
+                        sink.add(i, n, TokenKind.PREPROCESSOR)
+                        return LineResult(
+                            sink.build(),
+                            LexState(LexState.Mode.BLOCK_COMMENT, marker = "#-}"),
+                        )
+                    }
+                    sink.add(i, at + 3, TokenKind.PREPROCESSOR)
+                    prevSignificant = "#-}"
+                    i = at + 3
+                }
+                luaLongBrackets && line.startsWith("--", i) &&
+                    luaLongBracketTerminator(line, i + 2) != null -> {
+                    val terminator = luaLongBracketTerminator(line, i + 2)!!
+                    val at = line.indexOf(terminator, i + 2 + terminator.length)
+                    if (at < 0) {
+                        sink.add(i, n, TokenKind.COMMENT)
+                        return LineResult(
+                            sink.build(),
+                            LexState(LexState.Mode.BLOCK_COMMENT, marker = terminator),
+                        )
+                    }
+                    sink.add(i, at + terminator.length, TokenKind.COMMENT)
+                    prevSignificant = terminator
+                    i = at + terminator.length
+                }
+                luaLongBrackets && c == '[' &&
+                    luaLongBracketTerminator(line, i) != null -> {
+                    val terminator = luaLongBracketTerminator(line, i)!!
+                    val at = line.indexOf(terminator, i + terminator.length)
+                    if (at < 0) {
+                        sink.add(i, n, TokenKind.STRING)
+                        return LineResult(
+                            sink.build(),
+                            LexState(LexState.Mode.TEXT_BLOCK, marker = terminator),
+                        )
+                    }
+                    sink.add(i, at + terminator.length, TokenKind.STRING)
+                    prevSignificant = "\""
+                    i = at + terminator.length
+                }
+                backtickInfixOperators && c == '`' -> {
+                    var j = i + 1
+                    while (j < n && (line[j].isIdentPart() || line[j] == '.')) j++
+                    if (j > i + 1 && j < n && line[j] == '`') {
+                        sink.add(i, j + 1, TokenKind.OPERATOR)
+                        prevSignificant = line.substring(i, j + 1)
+                        i = j + 1
+                    } else {
+                        sink.add(i, i + 1, TokenKind.OPERATOR)
+                        prevSignificant = "`"
+                        i++
+                    }
+                }
                 comment != null -> {
                     sink.add(i, n, TokenKind.COMMENT)
                     i = n
                 }
-                blockComments && line.startsWith("/*", i) -> {
-                    val close = scanBlockComment(line, i + 2, 1)
+                blockComments && line.startsWith(blockCommentStart, i) -> {
+                    val close = scanBlockComment(line, i + blockCommentStart.length, 1)
                     sink.add(i, close.end, TokenKind.COMMENT)
                     i = close.end
                     if (close.depth > 0) {
@@ -178,7 +262,7 @@ internal class ScriptLexer private constructor(
                             LexState(LexState.Mode.BLOCK_COMMENT, close.depth),
                         )
                     }
-                    prevSignificant = "*/"
+                    prevSignificant = blockCommentEnd
                 }
                 tripleStrings && (line.startsWith("\"\"\"", i) || line.startsWith("'''", i)) -> {
                     val terminator = line.substring(i, i + 3)
@@ -259,6 +343,18 @@ internal class ScriptLexer private constructor(
                         sink.add(i, j, TokenKind.ANNOTATION)
                         prevSignificant = line.substring(i, j)
                         i = j
+                    } else if (primeIdentifiers && c == '\'') {
+                        val end = charLiteralEnd(line, i)
+                        if (end > 0) {
+                            sink.add(i, end, TokenKind.STRING)
+                            prevSignificant = "\""
+                            i = end
+                        } else {
+                            // Promoted constructor / kind tick: `'True`.
+                            sink.add(i, i + 1, TokenKind.OPERATOR)
+                            prevSignificant = "'"
+                            i++
+                        }
                     } else {
                         i = lexQuoted(line, i, c, sink, fString = hashInterpolation && c == '"')
                         prevSignificant = "\""
@@ -374,6 +470,12 @@ internal class ScriptLexer private constructor(
                     prevSignificant = word
                     i = next
                 }
+                luaLongBrackets && c == '.' && i + 1 < n && line[i + 1] == '.' -> {
+                    val len = if (i + 2 < n && line[i + 2] == '.') 3 else 2
+                    sink.add(i, i + len, TokenKind.OPERATOR)
+                    prevSignificant = line.substring(i, i + len)
+                    i += len
+                }
                 c in "{}()[];,." -> {
                     sink.add(i, i + 1, TokenKind.PUNCTUATION)
                     prevSignificant = c.toString()
@@ -381,7 +483,7 @@ internal class ScriptLexer private constructor(
                 }
                 else -> {
                     var j = i
-                    while (j < n && line[j] in "+-*/%=<>!&|^~?:") j++
+                    while (j < n && line[j] in "+-*/%=<>!&|^~?:#$\\") j++
                     if (j == i) j = i + 1
                     sink.add(i, j, TokenKind.OPERATOR)
                     prevSignificant = line.substring(i, j)
@@ -522,6 +624,40 @@ internal class ScriptLexer private constructor(
         sink.add(segment, line.length, TokenKind.STRING)
     }
 
+    /**
+     * Terminator of a Lua long bracket opening at [start] (`[[`,
+     * `[==[`), or null when [start] is not a long-bracket opener.
+     * The terminator has the same length as the opener.
+     */
+    private fun luaLongBracketTerminator(line: String, start: Int): String? {
+        if (start >= line.length || line[start] != '[') return null
+        var j = start + 1
+        while (j < line.length && line[j] == '=') j++
+        if (j >= line.length || line[j] != '[') return null
+        return "]" + "=".repeat(j - start - 1) + "]"
+    }
+
+    /**
+     * End index of a Haskell char literal at [start] (`'a'`,
+     * `'\\n'`, `'\\x41'`), or -1 when the tick is not a literal.
+     */
+    private fun charLiteralEnd(line: String, start: Int): Int {
+        val i = start + 1
+        if (i >= line.length) return -1
+        if (line[i] == '\\') {
+            var j = i + 1
+            while (j < line.length && j < i + 12) {
+                when {
+                    line[j] == '\\' -> j += 2
+                    line[j] == '\'' -> return j + 1
+                    else -> j++
+                }
+            }
+            return -1
+        }
+        return if (line[i] != '\'' && i + 1 < line.length && line[i + 1] == '\'') i + 2 else -1
+    }
+
     private data class CommentClose(val end: Int, val depth: Int)
 
     private fun scanBlockComment(line: String, from: Int, startDepth: Int): CommentClose {
@@ -529,13 +665,13 @@ internal class ScriptLexer private constructor(
         var i = from
         while (i < line.length) {
             when {
-                line.startsWith("/*", i) -> {
+                line.startsWith(blockCommentStart, i) -> {
                     if (nestedBlockComments) depth++
-                    i += 2
+                    i += blockCommentStart.length
                 }
-                line.startsWith("*/", i) -> {
+                line.startsWith(blockCommentEnd, i) -> {
                     depth--
-                    i += 2
+                    i += blockCommentEnd.length
                     if (depth == 0) return CommentClose(i, 0)
                 }
                 else -> i++
@@ -662,7 +798,9 @@ internal class ScriptLexer private constructor(
         prevSignificant: String,
     ): Pair<Int, String> {
         var j = start
-        while (j < line.length && line[j].isIdentPart()) j++
+        while (j < line.length &&
+            (line[j].isIdentPart() || (primeIdentifiers && line[j] == '\''))
+        ) j++
         val word = line.substring(start, j)
         val lookup = if (caseInsensitiveKeywords) word.lowercase() else word
         var k = j
@@ -672,6 +810,7 @@ internal class ScriptLexer private constructor(
             lookup in keywords -> TokenKind.KEYWORD
             word in constants || lookup in constants -> TokenKind.CONSTANT
             word in primitiveTypes || lookup in primitiveTypes -> TokenKind.TYPE
+            word in builtinFunctions -> TokenKind.FUNCTION
             word.length > 1 && word.all { it.isUpperCase() || it.isDigit() || it == '_' } ->
                 TokenKind.CONSTANT
             prevSignificant == "." && next == '(' -> TokenKind.FUNCTION
@@ -905,5 +1044,55 @@ internal class ScriptLexer private constructor(
             hashInterpolation = true,
         )
 
+        val lua: ScriptLexer = ScriptLexer(
+            keywords = setOf(
+                "and", "break", "do", "else", "elseif", "end", "for",
+                "function", "goto", "if", "in", "local", "not", "or",
+                "repeat", "return", "then", "until", "while",
+            ),
+            constants = setOf("true", "false", "nil", "_G", "_VERSION"),
+            primitiveTypes = setOf(
+                "string", "table", "math", "io", "os", "coroutine",
+                "utf8", "package", "debug",
+            ),
+            lineComments = listOf("--"),
+            luaLongBrackets = true,
+        )
+
+        val haskell: ScriptLexer = ScriptLexer(
+            keywords = setOf(
+                "as", "case", "class", "data", "default", "deriving",
+                "do", "else", "family", "foreign", "forall", "hiding",
+                "if", "import", "in", "infix", "infixl", "infixr",
+                "instance", "let", "mdo", "module", "newtype", "of",
+                "pattern", "proc", "qualified", "rec", "role", "then",
+                "type", "where",
+            ),
+            constants = setOf("True", "False", "Nothing", "Just", "Left", "Right"),
+            primitiveTypes = setOf(
+                "Int", "Integer", "Word", "Float", "Double", "Rational",
+                "Bool", "Char", "String", "IO", "Maybe", "Either",
+                "Ordering", "Show", "Read", "Eq", "Ord", "Enum",
+                "Bounded", "Num", "Integral", "Fractional", "Floating",
+                "Real", "Functor", "Applicative", "Monad", "Monoid",
+                "Semigroup", "Foldable", "Traversable", "Alternative",
+                "Text", "ByteString", "Vector", "Map", "Set", "Seq",
+            ),
+            lineComments = listOf("--"),
+            blockComments = true,
+            nestedBlockComments = true,
+            blockCommentStart = "{-",
+            blockCommentEnd = "-}",
+            dashCommentOperatorGuard = true,
+            primeIdentifiers = true,
+            backtickInfixOperators = true,
+            pragmaComments = true,
+            builtinFunctions = setOf(
+                "print", "putStr", "putStrLn", "putChar", "getLine",
+                "readFile", "writeFile", "show", "read", "error",
+                "undefined", "return", "pure", "map", "filter", "foldr",
+                "foldl", "length", "head", "tail", "reverse", "concat",
+            ),
+        )
     }
 }

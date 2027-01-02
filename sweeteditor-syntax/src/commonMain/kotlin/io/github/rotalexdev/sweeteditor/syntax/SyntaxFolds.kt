@@ -9,9 +9,10 @@ import io.github.rotalexdev.sweeteditor.core.TokenKind
  * Fold ranges derived from the real lexers, not raw brace counting:
  * brackets inside strings/comments do not fold, heredoc bodies,
  * block comments, raw/triple strings and Markdown fences fold as
- * units, markup folds by tag nesting, Python/YAML by indentation,
- * Markdown by heading section, and shell/Ruby keyword blocks
- * (`if`/`fi`, `def`/`end`, ...) by keyword matching. The compiled
+ * units, markup folds by tag nesting, Python/YAML/Haskell by
+ * indentation, Markdown by heading section, and shell/Ruby/Lua
+ * keyword blocks (`if`/`fi`, `def`/`end`, `function`/`end`, ...)
+ * by keyword matching. The compiled
  * core still owns folded state and hidden-line layout; this only
  * supplies ranges, like every [FoldProvider].
  *
@@ -62,14 +63,18 @@ internal fun syntaxFolds(lines: List<String>, language: SyntaxLanguage): List<Fo
     when (language) {
         SyntaxLanguage.XML, SyntaxLanguage.HTML -> markupFolds(lines, lexed, out)
         SyntaxLanguage.MARKDOWN -> markdownFolds(lines, out)
-        SyntaxLanguage.PYTHON, SyntaxLanguage.YAML -> indentFolds(lines, out)
+        SyntaxLanguage.PYTHON, SyntaxLanguage.YAML, SyntaxLanguage.HASKELL ->
+            indentFolds(lines, out)
         SyntaxLanguage.SHELL -> keywordFolds(lines, lexed, SHELL_BLOCKS, out)
         SyntaxLanguage.RUBY -> keywordFolds(lines, lexed, RUBY_BLOCKS, out)
+        SyntaxLanguage.LUA -> keywordFolds(lines, lexed, LUA_BLOCKS, out)
         SyntaxLanguage.JSON, SyntaxLanguage.TOML, SyntaxLanguage.CSS ->
             bracketFolds(lines, lexed, out, brackets = "{}[]")
         else -> bracketFolds(lines, lexed, out, brackets = "{}[]()")
     }
-    if (language == SyntaxLanguage.PYTHON) bracketFolds(lines, lexed, out, brackets = "[](){}")
+    if (language == SyntaxLanguage.PYTHON || language == SyntaxLanguage.HASKELL) {
+        bracketFolds(lines, lexed, out, brackets = "[](){}")
+    }
     return out
         .filter { it.endLine > it.startLine }
         .distinct()
@@ -254,6 +259,13 @@ private val RUBY_BLOCKS = mapOf(
     "def" to "end", "class" to "end", "module" to "end", "if" to "end",
     "unless" to "end", "case" to "end", "begin" to "end", "do" to "end",
     "while" to "end", "until" to "end", "for" to "end",
+)
+// No "do": `for ... do` / `while ... do` share one `end` with the
+// loop opener, so counting `do` would leave the loop unclosed. A
+// standalone `do ... end` block simply does not fold.
+private val LUA_BLOCKS = mapOf(
+    "function" to "end", "if" to "end", "for" to "end",
+    "while" to "end", "repeat" to "until",
 )
 
 /**

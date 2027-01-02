@@ -88,6 +88,7 @@ import io.github.rotalexdev.sweeteditor.core.EditorLink
 import io.github.rotalexdev.sweeteditor.core.FoldProvider
 import io.github.rotalexdev.sweeteditor.core.GutterIcon
 import io.github.rotalexdev.sweeteditor.core.SpanLayer
+import io.github.rotalexdev.sweeteditor.core.StructureProvider
 import io.github.rotalexdev.sweeteditor.core.SweetEditorState
 import io.github.rotalexdev.sweeteditor.core.SyntaxProvider
 import io.github.rotalexdev.sweeteditor.core.CoreImeCommand
@@ -98,10 +99,12 @@ import io.github.rotalexdev.sweeteditor.core.TokenKind
 import io.github.rotalexdev.sweeteditor.core.decodeEditorActionResult
 import io.github.rotalexdev.sweeteditor.core.decodeImeState
 import io.github.rotalexdev.sweeteditor.core.encodeBatchLineSpans
+import io.github.rotalexdev.sweeteditor.core.encodeBracketGuides
 import io.github.rotalexdev.sweeteditor.core.encodeEditorRenderColors
 import io.github.rotalexdev.sweeteditor.core.encodeFoldRegions
 import io.github.rotalexdev.sweeteditor.core.encodeGestureEvent
 import io.github.rotalexdev.sweeteditor.core.encodeImeCommandBatch
+import io.github.rotalexdev.sweeteditor.core.encodeIndentGuides
 import io.github.rotalexdev.sweeteditor.core.expandSnippet
 import io.github.rotalexdev.sweeteditor.core.pageCursor
 import io.github.rotalexdev.sweeteditor.core.wordBoundaryAfter
@@ -109,6 +112,7 @@ import io.github.rotalexdev.sweeteditor.core.wordBoundaryBefore
 import io.github.rotalexdev.sweeteditor.native.NativeEditorSession
 import io.github.rotalexdev.sweeteditor.native.applyDecorations
 import io.github.rotalexdev.sweeteditor.native.applyOptions
+import io.github.rotalexdev.sweeteditor.native.clearMatchedBrackets
 import io.github.rotalexdev.sweeteditor.native.createNativeEditorSession
 import io.github.rotalexdev.sweeteditor.native.ensureCursorVisible
 import io.github.rotalexdev.sweeteditor.native.gotoPositionFast
@@ -116,6 +120,9 @@ import io.github.rotalexdev.sweeteditor.native.handleGestureEvent
 import io.github.rotalexdev.sweeteditor.native.imeApplyCommands
 import io.github.rotalexdev.sweeteditor.native.imeBeginSession
 import io.github.rotalexdev.sweeteditor.native.imeEndSession
+import io.github.rotalexdev.sweeteditor.native.setBracketGuides
+import io.github.rotalexdev.sweeteditor.native.setIndentGuides
+import io.github.rotalexdev.sweeteditor.native.setMatchedBrackets
 import io.github.rotalexdev.sweeteditor.native.setScroll
 import io.github.rotalexdev.sweeteditor.native.tickAnimations
 import io.github.rotalexdev.sweeteditor.native.preloadSweetEditorCore
@@ -179,6 +186,18 @@ import kotlinx.coroutines.delay
  * cover). Providers are re-queried whenever the document snapshot
  * changes, so they must be cheap and side-effect free; swapping a
  * provider instance re-feeds the core on the next frame.
+ * [structureProvider] supplies the indent guides, bracket-branch
+ * guides and caret bracket pair fed to the core the same way; it
+ * defaults to null (no guides, and the core's built-in bracket
+ * scan applies), because only a host lexer knows which brackets
+ * sit in strings/comments. Guides are gated by
+ * [io.github.rotalexdev.sweeteditor.core.EditorOptions.indentGuides]
+ * and re-queried only when the document, those options or the
+ * provider change; the bracket pair is gated by
+ * [io.github.rotalexdev.sweeteditor.core.EditorOptions.bracketMatching]
+ * and re-queried when the caret moves. Null provider or a gated-off
+ * option feeds empty guide lists / clears the external bracket
+ * match, so stale structure never survives a provider swap.
  * [diagnosticCard] is the same kind of slot as [completionPopup]:
  * it receives the diagnostics under the caret (or under the mouse
  * hover) plus previous / next / dismiss callbacks, and defaults to
@@ -204,6 +223,7 @@ public fun SweetEditorView(
     completionProvider: CompletionProvider? = null,
     syntaxProvider: SyntaxProvider? = BasicSyntaxProvider,
     foldProvider: FoldProvider? = BraceFoldProvider,
+    structureProvider: StructureProvider? = null,
     onLinkClick: ((EditorLink) -> Unit)? = null,
     onCodeLensClick: ((CodeLens) -> Unit)? = null,
     onGutterIconClick: ((GutterIcon) -> Unit)? = null,
@@ -580,6 +600,55 @@ public fun SweetEditorView(
         animationFlags = 0
     }
     DisposableEffect(session) { onDispose { session?.close() } }
+    // Structure decoration inputs, split by what invalidates them so
+    // caret moves never recompute guides: guides re-feed only on
+    // document/options/provider/session change, the bracket pair
+    // also on caret move. Both run before the coreModel block below
+    // in the same composition, so its renderModel() already paints
+    // the fresh structure. state.cursor is a plain mirror var (not
+    // snapshot state); caret moves reach composition through the
+    // tick bump in syncNative, and the cursor key here catches any
+    // move that arrived alongside another recomposition trigger.
+    // Null provider or indentGuides off feeds empty lists, clearing
+    // guides a previous provider/option state left in the core.
+    remember(
+        session, structureProvider, state.document,
+        state.options.indentGuides, state.options.tabSize,
+    ) {
+        session?.let { s ->
+            val provider = structureProvider?.takeIf { state.options.indentGuides }
+            s.setIndentGuides(
+                encodeIndentGuides(
+                    provider?.indentGuides(state.document, state.options.tabSize)
+                        ?: emptyList(),
+                ),
+            )
+            s.setBracketGuides(
+                encodeBracketGuides(
+                    provider?.bracketGuides(state.document) ?: emptyList(),
+                ),
+            )
+        }
+    }
+    remember(
+        session, structureProvider, state.document,
+        state.options.bracketMatching, state.cursor,
+    ) {
+        session?.let { s ->
+            val pair = if (state.options.bracketMatching) {
+                structureProvider?.bracketMatch(state.document, state.cursor)
+            } else {
+                null
+            }
+            if (pair != null) {
+                s.setMatchedBrackets(
+                    pair.open.line, pair.open.col, pair.close.line, pair.close.col,
+                )
+            } else {
+                s.clearMatchedBrackets()
+            }
+        }
+    }
     val coreModel = remember(
         session, tick, viewport, effectiveEditable, editorTheme, state.document,
         syntaxProvider, foldProvider,

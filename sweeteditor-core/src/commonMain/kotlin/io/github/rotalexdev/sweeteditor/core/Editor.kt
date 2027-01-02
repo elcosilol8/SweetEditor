@@ -96,6 +96,41 @@ public fun interface FoldProvider {
     public fun folds(doc: EditorDocument): List<FoldRange>
 }
 
+/** One matched bracket pair in 0-based line/column (UTF-16) coordinates. */
+public data class BracketPair(
+    /** Position of the opening bracket. */
+    public val open: Cursor,
+    /** Position of the closing bracket. */
+    public val close: Cursor,
+)
+
+/**
+ * Host structure decoration input: indent guides, bracket-branch
+ * guides and the bracket pair at the caret, encoded and handed to
+ * the compiled core, which owns layout and rendering. Why a provider
+ * instead of core guessing: only the host's lexer knows which
+ * brackets sit inside strings/comments and what an indent level is
+ * in the document's language, so structure must agree with syntax
+ * highlighting and folding by construction.
+ */
+public interface StructureProvider {
+    /** Indent guides for [doc] at [tabSize] columns per level. */
+    public fun indentGuides(doc: EditorDocument, tabSize: Int): List<CoreIndentGuide>
+
+    /**
+     * Bracket-branch guides for [doc] (switch/if-else tree links).
+     * Default none: most hosts only supply indent guides.
+     */
+    public fun bracketGuides(doc: EditorDocument): List<CoreBracketGuide> = emptyList()
+
+    /**
+     * The bracket pair touching [cursor] (the bracket at the caret,
+     * else the one immediately before it), or null when the caret
+     * touches no matched bracket.
+     */
+    public fun bracketMatch(doc: EditorDocument, cursor: Cursor): BracketPair?
+}
+
 /**
  * Brace-based fold ranges as a decoration input for the compiled core.
  * Why built in: hosts without a parser still get fold markers; hosts

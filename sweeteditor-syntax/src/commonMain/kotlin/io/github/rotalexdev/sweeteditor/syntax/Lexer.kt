@@ -74,6 +74,10 @@ internal fun lexerFor(language: SyntaxLanguage): LineLexer = when (language) {
     SyntaxLanguage.PHP -> ScriptLexer.php
     SyntaxLanguage.RUBY -> ScriptLexer.ruby
     SyntaxLanguage.TOML -> TomlLexer
+    SyntaxLanguage.LUA -> ScriptLexer.lua
+    SyntaxLanguage.SCALA -> CFamilyLexer.scala
+    SyntaxLanguage.GROOVY -> CFamilyLexer.groovy
+    SyntaxLanguage.HASKELL -> ScriptLexer.haskell
 }
 
 /**

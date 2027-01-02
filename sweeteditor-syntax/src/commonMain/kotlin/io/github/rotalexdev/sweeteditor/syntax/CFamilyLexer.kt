@@ -3,7 +3,8 @@ package io.github.rotalexdev.sweeteditor.syntax
 import io.github.rotalexdev.sweeteditor.core.TokenKind
 
 /**
- * Lexer for the C-family languages (Kotlin, Java, C, C++): one state
+ * Lexer for the C-family languages (Kotlin, Java, C, C++, Swift,
+ * Dart, Scala, Groovy): one state
  * machine, per-language keyword/constant sets and feature flags.
  * Handles line/block comments (nested in Kotlin), strings with
  * escapes and `${}` templates (Kotlin), raw strings (`"""` Kotlin,
@@ -26,6 +27,13 @@ internal class CFamilyLexer private constructor(
     private val rawTripleSingleQuote: Boolean = false,
     private val templatesAnyQuote: Boolean = false,
     private val swiftInterpolation: Boolean = false,
+    private val tripleQuoteTemplates: Boolean = false,
+    private val stringInterpolatorPrefixes: Set<String> = emptySet(),
+    private val symbolLiterals: Boolean = false,
+    private val backtickIdentifiers: Boolean = false,
+    private val slashyStrings: Boolean = false,
+    private val templatePropertyChains: Boolean = false,
+    private val builtinFunctions: Set<String> = emptySet(),
 ) : LineLexer {
 
     override fun lex(line: String, lineIndex: Int, start: LexState): LineResult {
@@ -98,6 +106,28 @@ internal class CFamilyLexer private constructor(
                         )
                     }
                 }
+                slashyStrings && c == '$' && i + 1 < n && line[i + 1] == '/' -> {
+                    val end = lexDelimitedTemplate(line, i, i + 2, "/$", sink, escapes = false)
+                    if (end < 0) {
+                        return LineResult(
+                            sink.build(),
+                            LexState(LexState.Mode.TEXT_BLOCK, marker = "/$"),
+                        )
+                    }
+                    i = end
+                    prevSignificant = "\""
+                }
+                slashyStrings && c == '/' && prevSignificant in SLASHY_PREV -> {
+                    val end = lexDelimitedTemplate(line, i, i + 1, "/", sink, escapes = true)
+                    if (end < 0) {
+                        return LineResult(
+                            sink.build(),
+                            LexState(LexState.Mode.TEXT_BLOCK, marker = "/"),
+                        )
+                    }
+                    i = end
+                    prevSignificant = "\""
+                }
                 rawTripleSingleQuote && line.startsWith("'''", i) -> {
                     val at = line.indexOf("'''", i + 3)
                     if (at < 0) {
@@ -106,15 +136,30 @@ internal class CFamilyLexer private constructor(
                     }
                     sink.add(i, at + 3, TokenKind.STRING)
                     i = at + 3
+                    prevSignificant = "\""
                 }
                 rawTripleQuote && line.startsWith("\"\"\"", i) -> {
-                    val at = line.indexOf("\"\"\"", i + 3)
-                    if (at < 0) {
-                        sink.add(i, n, TokenKind.STRING)
-                        return LineResult(sink.build(), LexState(LexState.Mode.TEXT_BLOCK))
+                    if (tripleQuoteTemplates) {
+                        // Groovy triple-double is a GString: split
+                        // `${}`/`$name` like a double-quoted string.
+                        val end = lexDelimitedTemplate(line, i, i + 3, "\"\"\"", sink, escapes = true)
+                        if (end < 0) {
+                            return LineResult(
+                                sink.build(),
+                                LexState(LexState.Mode.TEXT_BLOCK, marker = "\"\"\""),
+                            )
+                        }
+                        i = end
+                    } else {
+                        val at = line.indexOf("\"\"\"", i + 3)
+                        if (at < 0) {
+                            sink.add(i, n, TokenKind.STRING)
+                            return LineResult(sink.build(), LexState(LexState.Mode.TEXT_BLOCK))
+                        }
+                        sink.add(i, at + 3, TokenKind.STRING)
+                        i = at + 3
                     }
-                    sink.add(i, at + 3, TokenKind.STRING)
-                    i = at + 3
+                    prevSignificant = "\""
                 }
                 cppRawString && c == 'R' && i + 1 < n && line[i + 1] == '"' -> {
                     val paren = line.indexOf('(', i + 2)
@@ -135,13 +180,58 @@ internal class CFamilyLexer private constructor(
                         i = lexIdent(line, i, sink, prevSignificant).also { prevSignificant = it.second }.first
                     }
                 }
+                stringInterpolatorPrefixes.isNotEmpty() && c.isLetter() &&
+                    interpolatorEnd(line, i) != null -> {
+                    val (quoteAt, prefix) = interpolatorEnd(line, i)!!
+                    if (line.startsWith("\"\"\"", quoteAt)) {
+                        val end = lexDelimitedTemplate(
+                            line, i, quoteAt + 3, "\"\"\"", sink,
+                            escapes = prefix != "raw",
+                        )
+                        if (end < 0) {
+                            return LineResult(
+                                sink.build(),
+                                LexState(LexState.Mode.TEXT_BLOCK, marker = "\"\"\""),
+                            )
+                        }
+                        i = end
+                    } else {
+                        i = lexQuoted(
+                            line, quoteAt, '"', sink,
+                            prefixStart = i,
+                            forceTemplates = true,
+                            noEscapes = prefix == "raw",
+                        )
+                    }
+                    prevSignificant = "\""
+                }
+                backtickIdentifiers && c == '`' -> {
+                    val at = line.indexOf('`', i + 1)
+                    if (at > i + 1) {
+                        // Plain identifier (`type`): no span, and the
+                        // word inside is never keyword-colored.
+                        prevSignificant = line.substring(i + 1, at)
+                        i = at + 1
+                    } else {
+                        sink.add(i, i + 1, TokenKind.OPERATOR)
+                        prevSignificant = "`"
+                        i++
+                    }
+                }
                 c == '"' -> {
                     i = lexQuoted(line, i, '"', sink)
                     prevSignificant = "\""
                 }
                 c == '\'' -> {
-                    i = lexQuoted(line, i, '\'', sink)
-                    prevSignificant = "'"
+                    val symbolEnd = if (symbolLiterals) symbolLiteralEnd(line, i) else -1
+                    if (symbolEnd > 0) {
+                        sink.add(i, symbolEnd, TokenKind.CONSTANT)
+                        prevSignificant = "'"
+                        i = symbolEnd
+                    } else {
+                        i = lexQuoted(line, i, '\'', sink)
+                        prevSignificant = "'"
+                    }
                 }
                 annotations && c == '@' && i + 1 < n && line[i + 1].isIdentStart() -> {
                     var j = i + 1
@@ -166,7 +256,7 @@ internal class CFamilyLexer private constructor(
                                     (line[j - 1] == 'e' || line[j - 1] == 'E')))
                         ) j++
                     }
-                    while (j < n && line[j] in "fFlLuU") j++
+                    while (j < n && line[j] in "fFlLuUdDgGiI") j++
                     sink.add(i, j, TokenKind.NUMBER)
                     prevSignificant = "0"
                     i = j
@@ -183,7 +273,7 @@ internal class CFamilyLexer private constructor(
                 }
                 else -> {
                     var j = i
-                    while (j < n && line[j] in "+-*/%=<>!&|^~?:") j++
+                    while (j < n && line[j] in "+-*/%=<>!&|^~?:#\\") j++
                     if (j == i) j = i + 1
                     sink.add(i, j, TokenKind.OPERATOR)
                     prevSignificant = line.substring(i, j)
@@ -216,15 +306,31 @@ internal class CFamilyLexer private constructor(
         return CommentClose(line.length, depth)
     }
 
-    /** Quoted string/char on one line; Kotlin `${}` templates split spans. */
-    private fun lexQuoted(line: String, start: Int, quote: Char, sink: SpanSink): Int {
+    /**
+     * Quoted string/char on one line; `${}` templates split spans.
+     * [prefixStart] includes an interpolator prefix (`s"..."`) in the
+     * string span; [forceTemplates] is for Scala interpolators, whose
+     * plain strings do not interpolate; [noEscapes] is `raw"..."`.
+     */
+    private fun lexQuoted(
+        line: String,
+        start: Int,
+        quote: Char,
+        sink: SpanSink,
+        prefixStart: Int = start,
+        forceTemplates: Boolean = false,
+        noEscapes: Boolean = false,
+    ): Int {
+        val templates = forceTemplates ||
+            (stringTemplates && (quote == '"' || templatesAnyQuote))
         var i = start + 1
-        var segmentStart = start
+        var segmentStart = prefixStart
         while (i < line.length) {
             val c = line[i]
             when {
-                c == '\\' && !(swiftInterpolation && i + 1 < line.length && line[i + 1] == '(') -> i += 2
-                stringTemplates && (quote == '"' || templatesAnyQuote) && c == '$' &&
+                c == '\\' && !noEscapes &&
+                    !(swiftInterpolation && i + 1 < line.length && line[i + 1] == '(') -> i += 2
+                templates && c == '$' &&
                     i + 1 < line.length && line[i + 1] == '{' -> {
                     sink.add(segmentStart, i, TokenKind.STRING)
                     sink.add(i, i + 2, TokenKind.OPERATOR)
@@ -252,11 +358,20 @@ internal class CFamilyLexer private constructor(
                     i = j
                     segmentStart = i
                 }
-                stringTemplates && (quote == '"' || templatesAnyQuote) && c == '$' &&
+                templates && c == '$' &&
                     i + 1 < line.length && line[i + 1].isIdentStart() -> {
                     sink.add(segmentStart, i, TokenKind.STRING)
                     var j = i + 1
                     while (j < line.length && line[j].isIdentPart()) j++
+                    if (templatePropertyChains) {
+                        // Groovy GString: "$person.name" is one value.
+                        while (j + 1 < line.length && line[j] == '.' &&
+                            line[j + 1].isIdentStart()
+                        ) {
+                            j++
+                            while (j < line.length && line[j].isIdentPart()) j++
+                        }
+                    }
                     sink.add(i, j, TokenKind.PROPERTY)
                     i = j
                     segmentStart = i
@@ -298,6 +413,112 @@ internal class CFamilyLexer private constructor(
         return line.length
     }
 
+    /**
+     * Quote index + prefix when an interpolator (`s"..."`, `f"..."`,
+     * `raw"..."`) starts at [start], else null. The prefix must be
+     * glued to the quote, as in Scala.
+     */
+    private fun interpolatorEnd(line: String, start: Int): Pair<Int, String>? {
+        var j = start
+        while (j < line.length && line[j].isIdentPart()) j++
+        val word = line.substring(start, j)
+        if (word !in stringInterpolatorPrefixes) return null
+        if (j >= line.length || line[j] != '"') return null
+        return j to word
+    }
+
+    /**
+     * End index of a Scala symbol literal at [start] (`'name`), or
+     * -1 when it is a char literal (`'a'`) instead.
+     */
+    private fun symbolLiteralEnd(line: String, start: Int): Int {
+        var j = start + 1
+        if (j >= line.length || !(line[j].isLetter() || line[j] == '_')) return -1
+        while (j < line.length && line[j].isIdentPart()) j++
+        return if (j < line.length && line[j] == '\'') -1 else j
+    }
+
+    /**
+     * Delimited template string (Groovy triple-double/slashy/
+     * dollar-slashy, Scala `s"""..."""`): `${}` and `$name` split
+     * out as code, the rest is string. Returns the end index, or -1
+     * when [terminator] is not on this line (spans to end of line
+     * are already emitted; the caller carries TEXT_BLOCK state, and
+     * continuation lines lex as plain string).
+     */
+    private fun lexDelimitedTemplate(
+        line: String,
+        start: Int,
+        contentStart: Int,
+        terminator: String,
+        sink: SpanSink,
+        escapes: Boolean,
+    ): Int {
+        var i = contentStart
+        var segmentStart = start
+        while (i < line.length) {
+            when {
+                escapes && line[i] == '\\' -> i += 2
+                line.startsWith("\${", i) -> {
+                    var depth = 1
+                    var j = i + 2
+                    while (j < line.length && depth > 0) {
+                        if (line[j] == '{') depth++
+                        if (line[j] == '}') depth--
+                        j++
+                    }
+                    if (depth > 0) {
+                        i++
+                    } else {
+                        sink.add(segmentStart, i, TokenKind.STRING)
+                        sink.add(i, i + 2, TokenKind.OPERATOR)
+                        val innerText = line.substring(i + 2, j - 1)
+                        val inner = lex(innerText, 0, LexState.Initial)
+                        for (span in inner.spans) {
+                            sink.add(span.start + i + 2, span.end + i + 2, span.kind)
+                        }
+                        if (inner.spans.isEmpty() && innerText.isNotEmpty() &&
+                            innerText.all { it.isIdentPart() }
+                        ) {
+                            sink.add(i + 2, j - 1, TokenKind.PROPERTY)
+                        }
+                        sink.add(j - 1, j, TokenKind.OPERATOR)
+                        i = j
+                        segmentStart = i
+                    }
+                }
+                line[i] == '$' && i + 1 < line.length &&
+                    (line[i + 1].isLetter() || line[i + 1] == '_') -> {
+                    sink.add(segmentStart, i, TokenKind.STRING)
+                    var j = i + 1
+                    while (j < line.length && line[j].isIdentPart()) j++
+                    if (templatePropertyChains) {
+                        while (j + 1 < line.length && line[j] == '.' &&
+                            line[j + 1].isIdentStart()
+                        ) {
+                            j++
+                            while (j < line.length && line[j].isIdentPart()) j++
+                        }
+                    }
+                    sink.add(i, j, TokenKind.PROPERTY)
+                    i = j
+                    segmentStart = i
+                }
+                line.startsWith(terminator, i) &&
+                    // Dollar-slashy: `/$name` is a slash plus GString
+                    // interpolation, not the `/$` terminator.
+                    !(terminator == "/$" && i + 2 < line.length &&
+                        (line[i + 2].isIdentStart() || line[i + 2] == '{')) -> {
+                    sink.add(segmentStart, i + terminator.length, TokenKind.STRING)
+                    return i + terminator.length
+                }
+                else -> i++
+            }
+        }
+        sink.add(segmentStart, line.length, TokenKind.STRING)
+        return -1
+    }
+
     /** Identifier classification by set membership and local context. */
     private fun lexIdent(
         line: String,
@@ -315,6 +536,7 @@ internal class CFamilyLexer private constructor(
             word in keywords -> TokenKind.KEYWORD
             word in constants -> TokenKind.CONSTANT
             word in primitiveTypes -> TokenKind.TYPE
+            word in builtinFunctions -> TokenKind.FUNCTION
             word.length > 1 && word.all { it.isUpperCase() || it.isDigit() || it == '_' } ->
                 TokenKind.CONSTANT
             prevSignificant == "." && next == '(' -> TokenKind.FUNCTION
@@ -331,7 +553,13 @@ internal class CFamilyLexer private constructor(
     companion object {
         private val DECLARERS = setOf(
             "fun", "func", "class", "interface", "object", "struct", "enum",
-            "extension", "protocol", "actor", "mixin", "typedef",
+            "extension", "protocol", "actor", "mixin", "typedef", "def",
+            "trait",
+        )
+        private val SLASHY_PREV = setOf(
+            "", "(", "[", "{", ",", ";", ":", "=", "==", "!=", "=~", "==~",
+            "+", "-", "*", "%", "&&", "||", "!", "?", "=>", "->", "return",
+            "case", "assert",
         )
 
         val kotLin: CFamilyLexer = CFamilyLexer(
@@ -486,5 +714,73 @@ internal class CFamilyLexer private constructor(
             templatesAnyQuote = true,
         )
 
+        val scala: CFamilyLexer = CFamilyLexer(
+            keywords = setOf(
+                "abstract", "as", "case", "catch", "class", "def",
+                "derives", "do", "else", "end", "enum", "export",
+                "extends", "extension", "final", "finally", "for",
+                "given", "if", "implicit", "import", "infix", "inline",
+                "lazy", "match", "new", "object", "opaque", "open",
+                "override", "package", "private", "protected", "return",
+                "sealed", "super", "then", "this", "throw", "trait",
+                "transparent", "try", "type", "using", "val", "var",
+                "while", "with", "yield",
+            ),
+            constants = setOf("true", "false", "null"),
+            primitiveTypes = setOf(
+                "Int", "Long", "Short", "Byte", "Double", "Float",
+                "Boolean", "Char", "String", "Unit", "Any", "AnyRef",
+                "AnyVal", "Nothing", "Null", "Option", "Some", "None",
+                "List", "Map", "Set", "Seq", "Vector", "Array",
+                "Iterable", "Iterator", "Future", "Try", "Either",
+                "Left", "Right", "Ordering", "Numeric", "BigInt",
+                "BigDecimal",
+            ),
+            nestedBlockComments = true,
+            rawTripleQuote = true,
+            cppRawString = false,
+            preprocessor = false,
+            stringTemplates = false,
+            annotations = true,
+            stringInterpolatorPrefixes = setOf("s", "f", "raw"),
+            symbolLiterals = true,
+            backtickIdentifiers = true,
+        )
+
+        val groovy: CFamilyLexer = CFamilyLexer(
+            keywords = setOf(
+                "abstract", "as", "assert", "boolean", "break", "byte",
+                "case", "catch", "char", "class", "const", "continue",
+                "def", "default", "do", "double", "else", "enum",
+                "extends", "final", "finally", "float", "for", "goto",
+                "if", "implements", "import", "in", "instanceof", "int",
+                "interface", "long", "native", "new", "package",
+                "permits", "private", "protected", "public", "record",
+                "return", "sealed", "short", "static", "strictfp",
+                "super", "switch", "synchronized", "this", "throw",
+                "throws", "trait", "transient", "try", "var", "void",
+                "volatile", "while", "yield",
+            ),
+            constants = setOf("true", "false", "null"),
+            primitiveTypes = setOf(
+                "boolean", "byte", "char", "double", "float", "int",
+                "long", "short", "void", "String", "GString", "Object",
+                "List", "Map", "Set", "BigDecimal", "BigInteger",
+                "Integer", "Long", "Double", "Float", "Boolean",
+                "Character", "Byte", "Short", "Class", "Closure",
+                "Range",
+            ),
+            nestedBlockComments = false,
+            rawTripleQuote = true,
+            cppRawString = false,
+            preprocessor = false,
+            stringTemplates = true,
+            annotations = true,
+            rawTripleSingleQuote = true,
+            tripleQuoteTemplates = true,
+            slashyStrings = true,
+            templatePropertyChains = true,
+            builtinFunctions = setOf("println", "print", "printf"),
+        )
     }
 }

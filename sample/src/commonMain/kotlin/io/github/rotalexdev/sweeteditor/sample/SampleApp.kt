@@ -43,6 +43,7 @@ import io.github.rotalexdev.sweeteditor.core.InlayHint
 import io.github.rotalexdev.sweeteditor.core.SweetEditorState
 import io.github.rotalexdev.sweeteditor.syntax.SyntaxLanguage
 import io.github.rotalexdev.sweeteditor.syntax.foldProvider
+import io.github.rotalexdev.sweeteditor.syntax.structureProvider
 import io.github.rotalexdev.sweeteditor.syntax.syntaxHighlighter
 
 private val sampleCode = """
@@ -231,6 +232,35 @@ private val sampleDocuments: Map<SyntaxLanguage, String> = mapOf(
           String greet(String name) => 'hello ${'$'}name';
         }
     """.trimIndent(),
+    SyntaxLanguage.LUA to """
+        -- long comment and long string
+        local Greeter = {}
+        function Greeter.greet(name)
+          return [[hello ]] .. name
+        end
+        print(Greeter.greet("world"))
+    """.trimIndent(),
+    SyntaxLanguage.SCALA to """
+        object Greeter {
+          def greet(name: String): String =
+            s"hello ${'$'}name"
+        }
+    """.trimIndent(),
+    SyntaxLanguage.GROOVY to """
+        class Greeter {
+          String greet(String name) {
+            return "hello ${'$'}name"
+          }
+        }
+    """.trimIndent(),
+    SyntaxLanguage.HASKELL to """
+        module Main where
+
+        greet :: String -> String
+        greet name = "hello " ++ name
+
+        main = putStrLn (greet "world")
+    """.trimIndent(),
 )
 
 private val darkTheme = SweetEditorTheme()
@@ -291,6 +321,9 @@ public fun SampleApp(modifier: Modifier = Modifier) {
     // Folding from the same lexers: heredocs, tags, indentation and
     // keyword blocks fold, braces in strings/comments do not.
     val foldProvider = remember { highlighter.foldProvider() }
+    // Indent/bracket guides and caret bracket matching from the same
+    // lexers, so brackets in strings/comments never pair up.
+    val structureProvider = remember { highlighter.structureProvider() }
     val state = remember(language) {
         SweetEditorState(
             EditorDocument(sampleDocuments.getValue(language), language.id),
@@ -402,6 +435,7 @@ public fun SampleApp(modifier: Modifier = Modifier) {
             state = state,
             syntaxProvider = syntaxProvider,
             foldProvider = foldProvider,
+            structureProvider = structureProvider,
             modifier = Modifier.fillMaxWidth().weight(1f),
             theme = theme,
             editable = editable,

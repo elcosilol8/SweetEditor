@@ -1,5 +1,31 @@
 # Changelog
 ## Unreleased
+- Structure from syntax: new core `StructureProvider` /
+  `BracketPair` and syntax-module `SyntaxStructureProvider`
+  (`highlighter.structureProvider()`) deriving indent guides per
+  level (blank-line bridging, tab stops), switch bracket-branch
+  guides and caret bracket matching from the lexers — brackets in
+  strings/comments/heredocs never match, markup angle brackets
+  never match, unknown language gets indent guides only. The view
+  takes `structureProvider` and feeds guides/matched pair to the
+  core gated by the `indentGuides` / `bracketMatching` options
+  (previously host-side declarations with no effect); null or
+  option-off clears what a previous provider fed. Sample wires it.
+  Tests: `SyntaxGuidesTest`.
+- Four more syntax languages (26 total): Lua (`--` comments,
+  `--[[ ]]`/`--[==[ ]==]` long comments and `[[ ]]` long strings
+  with `=` levels as cross-line state, `function`/`if`/`for`/
+  `repeat` keyword folding), Scala (nested block comments,
+  `s`/`f`/`raw` interpolators — plain strings do not interpolate —
+  symbol literals, backtick identifiers), Groovy (GString
+  `$name`/`$person.name`/`${}` in double and triple-double quotes
+  only, slashy and dollar-slashy strings by previous-token
+  context, `1.5G`/`10I` suffixes, `build.gradle` detection) and
+  Haskell (`--` comments with `-->` kept an operator, nested
+  `{- -}` comments, `{-# #-}` pragmas, char literals vs prime
+  identifiers, backtick infix, indentation + bracket folding).
+  Sample selector gained Lua/Scala/Groovy/Haskell documents.
+  Tests: `LuaScalaGroovyHaskellTest`. See docs/SYNTAX.md.
 - Heredocs, syntax folding, five more languages: Shell/Ruby/PHP
   heredocs are cross-line lexer state (quoted delimiters without
   expansion, `<<-` tab-strip, Ruby `<<~` squiggly, PHP nowdoc and

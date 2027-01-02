@@ -1,6 +1,7 @@
 # Public API surface (explicitApi enforced; update on intentional changes)
 core: EditorDocument, TokenKind, SyntaxSpan, FoldRange, Selection,
   SyntaxProvider, FoldProvider, BraceFoldProvider, BasicSyntaxProvider,
+  BracketPair, StructureProvider,
   SweetEditorState, Cursor, EditorClipboard, InMemoryClipboard,
   wordBoundaryBefore, wordBoundaryAfter, pageCursor,
   SpanLayer, LayerSpan, DiagnosticSeverity, Diagnostic, InlayHint,
@@ -53,4 +54,5 @@ native: NativeLoadResult, SweetEditorNative, NativeDocumentBridge,
   gotoPositionFast, scrollToLineFast (FarGoto.kt)
 syntax: SyntaxLanguage, SyntaxTheme, SyntaxThemeBuilder, syntaxTheme,
   SyntaxHighlighter, SyntaxHighlighterBuilder, syntaxHighlighter,
-  IncrementalHighlighter, SyntaxFoldProvider, SyntaxHighlighter.foldProvider
+  IncrementalHighlighter, SyntaxFoldProvider, SyntaxHighlighter.foldProvider,
+  SyntaxStructureProvider, SyntaxHighlighter.structureProvider
