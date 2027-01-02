@@ -69,7 +69,7 @@ kotlin {
         compileSdk = 37
         minSdk = 24
         optimization {
-            consumerKeepRules {
+            keepRules {
                 file("consumer-rules.pro")
             }
         }
