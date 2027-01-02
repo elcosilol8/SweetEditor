@@ -9,7 +9,7 @@
 - Selection toolbar floats anchored to the selection geometry from
   the core frame (above it, below near the top edge, clamped to the
   viewport) instead of fixed at the top center.
-- Dokka Gradle plugin V2 (`V2EnabledWithHelpers`); setup-java v5.
+- Dokka Gradle plugin V2 (`V2Enabled`, `dokkaGenerateHtml`); setup-java v5.
 - Release proof: `:sample-android` release builds with R8 minify +
   resource shrink; `:sweeteditor-native` and `:sweeteditor-compose`
   ship consumer keep rules for the name-based JNI entry points and

@@ -57,7 +57,7 @@ jobs:
       - name: Dokka API docs
         run: |
           set -e
-          ./gradlew :sweeteditor-core:dokkaHtml :sweeteditor-compose:dokkaHtml :sweeteditor-native:dokkaHtml --stacktrace
+          ./gradlew :sweeteditor-core:dokkaGenerateHtml :sweeteditor-compose:dokkaGenerateHtml :sweeteditor-native:dokkaGenerateHtml --stacktrace
           for m in sweeteditor-core sweeteditor-compose sweeteditor-native; do
             test -f "$m/build/dokka/html/index.html"
             echo "$m dokka pages: $(find "$m/build/dokka/html" -name '*.html' | wc -l)"
