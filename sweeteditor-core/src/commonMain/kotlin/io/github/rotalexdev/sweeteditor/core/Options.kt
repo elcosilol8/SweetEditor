@@ -1,7 +1,12 @@
 package io.github.rotalexdev.sweeteditor.core
 
+/** Soft-wrap behavior; ordinals are the core's wire values, so never reorder. */
 public enum class WrapMode { NONE, CHAR_BREAK, WORD_BREAK }
+
+/** Fold-arrow visibility in the gutter; ordinals are the core's wire values, so never reorder. */
 public enum class FoldArrowMode { AUTO, ALWAYS, HIDDEN }
+
+/** Which whitespace characters are drawn as marks; ordinals are the core's wire values, so never reorder. */
 public enum class WhitespaceMode { NONE, BOUNDARY, SELECTION, TRAILING, ALL }
 
 /** How the core marks the cursor line; ordinals are core wire values. */
@@ -135,14 +140,22 @@ public data class EditorOptions(
 
 /** Defaults object, Compose-style. */
 public object SweetEditorDefaults {
+    /** The default [EditorOptions]; copy it to change anything. */
     public val options: EditorOptions = EditorOptions()
+
+    /** Default editor font size in sp, for hosts building their measurer. */
     public const val FONT_SIZE_SP: Float = 14f
+
+    /** Default line-height multiplier over the font height, for hosts building their measurer. */
     public const val LINE_HEIGHT_MULTIPLIER: Float = 1.45f
 }
 
 /** Injected text measurer (host font); width in px for [fontStyle] flags. */
 public interface EditorTextMeasurer {
+    /** Width of [text] in px drawn with [fontStyle] flags (0 = normal). */
     public fun measureTextWidth(text: String, fontStyle: Int = 0): Float
+
+    /** Font ascent/descent in px as a pair: ascent above the baseline (negative), descent below it. */
     public fun fontMetrics(): Pair<Float, Float>
 }
 

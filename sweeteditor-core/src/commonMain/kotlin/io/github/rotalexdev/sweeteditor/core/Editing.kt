@@ -5,7 +5,10 @@ public data class Cursor(val line: Int, val col: Int)
 
 /** Clipboard abstraction; platform UI supplies the real one, tests use [InMemoryClipboard]. */
 public interface EditorClipboard {
+    /** Current clipboard text, or null when empty or not text. */
     public fun read(): String?
+
+    /** Replace the clipboard contents with [text] (copy/cut). */
     public fun write(text: String)
 }
 

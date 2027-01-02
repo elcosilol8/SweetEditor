@@ -81,6 +81,7 @@ import io.github.rotalexdev.sweeteditor.core.CompletionItem
 import io.github.rotalexdev.sweeteditor.core.CompletionProvider
 import io.github.rotalexdev.sweeteditor.core.CoreRenderModel
 import io.github.rotalexdev.sweeteditor.core.CoreSearchState
+import io.github.rotalexdev.sweeteditor.core.Diagnostic
 import io.github.rotalexdev.sweeteditor.core.EditorClipboard
 import io.github.rotalexdev.sweeteditor.core.EditorLink
 import io.github.rotalexdev.sweeteditor.core.FoldProvider
@@ -145,8 +146,11 @@ import kotlinx.coroutines.delay
  * select raises the Material 3 selection toolbar (copy/cut/paste/
  * select-all through the core session), PageUp/PageDown move by a
  * viewport, Ctrl/Cmd+Left/Right jump by word, Ctrl/Cmd+Home/End go
- * to the document edges, and the caret blinks while editable and
- * focused. A touch drag-select
+ * to the document edges, the caret standing on a host diagnostic
+ * raises the Material 3 diagnostic card (message/source, which the
+ * core never receives) with F8 / Shift+F8 jumping between problems
+ * (also read-only; Escape dismisses the card until the caret moves),
+ * and the caret blinks while editable and focused. A touch drag-select
  * shows a magnifier over the finger, and holding the drag pointer at
  * a viewport edge autoscrolls while extending the selection.
  * While editable and the text field is focused, a core IME command
@@ -167,6 +171,9 @@ import kotlinx.coroutines.delay
  * cover). Providers are re-queried whenever the document snapshot
  * changes, so they must be cheap and side-effect free; swapping a
  * provider instance re-feeds the core on the next frame.
+ * [diagnosticCard] is the same kind of slot as [completionPopup]:
+ * it receives the diagnostics under the caret plus previous / next /
+ * dismiss callbacks, and defaults to [SweetEditorDiagnosticCard].
  */
 @Composable
 public fun SweetEditorView(
@@ -181,6 +188,10 @@ public fun SweetEditorView(
     onLinkClick: ((EditorLink) -> Unit)? = null,
     completionPopup: @Composable (List<CompletionItem>, Int, (CompletionItem) -> Unit) -> Unit =
         { items, selectedIndex, onPick -> CompletionPopup(items, selectedIndex, onPick) },
+    diagnosticCard: @Composable (List<Diagnostic>, () -> Unit, () -> Unit, () -> Unit) -> Unit =
+        { diagnostics, onPrevious, onNext, onDismiss ->
+            SweetEditorDiagnosticCard(diagnostics, onPrevious, onNext, onDismiss)
+        },
 ) {
     val editorTheme = theme ?: sweetEditorThemeFromMaterialTheme()
     val measurer = rememberTextMeasurer()
@@ -208,6 +219,10 @@ public fun SweetEditorView(
     var completionDismissed by remember { mutableStateOf(false) }
     var selectionToolbarVisible by remember { mutableStateOf(false) }
     var selectionToolbarSize by remember { mutableStateOf(IntSize.Zero) }
+    var diagnosticCardSize by remember { mutableStateOf(IntSize.Zero) }
+    // Caret position where the user dismissed the diagnostic card;
+    // moving the caret clears it, so the card can return.
+    var diagnosticDismissedAt by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var cursorBlinkOn by remember { mutableStateOf(true) }
     // Core animation scheduling: the last action result's flags/delay.
     // Nonzero flags keep the tick loop below alive; zero stops it.
@@ -604,6 +619,41 @@ public fun SweetEditorView(
         }
     }
     val completionVisible = completionItems.isNotEmpty() && !completionDismissed
+    // Diagnostics under the caret, from the host decorations (the
+    // core only got severity/range; message/source live here). The
+    // card yields to the completion popup, selection toolbar and
+    // search bar, which own the caret area while they are up.
+    val caretDiagnostics = diagnosticsAt(
+        state.decorations.diagnostics,
+        state.cursor.line,
+        state.cursor.col,
+    )
+    val diagnosticCardVisible = caretDiagnostics.isNotEmpty() &&
+        diagnosticDismissedAt != (state.cursor.line to state.cursor.col) &&
+        !completionVisible && !selectionToolbarVisible && !searchVisible
+    LaunchedEffect(state.cursor) {
+        if (diagnosticDismissedAt != (state.cursor.line to state.cursor.col)) {
+            diagnosticDismissedAt = null
+        }
+    }
+    fun navigateDiagnostic(forward: Boolean) {
+        val active = session ?: return
+        // Base on the shown problem's start, not the caret inside it,
+        // so previous/next leave the current problem instead of
+        // landing back on it (see adjacentDiagnostic).
+        val base = caretDiagnostics.minWithOrNull(compareBy({ it.line }, { it.start }))
+        val target = adjacentDiagnostic(
+            state.decorations.diagnostics,
+            base?.line ?: state.cursor.line,
+            base?.start ?: state.cursor.col,
+            forward,
+        ) ?: return
+        diagnosticDismissedAt = null
+        selectionToolbarVisible = false
+        active.setCursor(target.line, target.start)
+        active.ensureCursorVisible()
+        syncNative(active)
+    }
     LaunchedEffect(completionItems) { completionSelected = 0 }
     LaunchedEffect(state.document, state.cursor) { completionDismissed = false }
     fun acceptCompletion(item: CompletionItem) {
@@ -833,6 +883,17 @@ public fun SweetEditorView(
                             }
                             if (event.key == Key.Escape && completionVisible) {
                                 completionDismissed = true
+                                return@onPreviewKeyEvent true
+                            }
+                            if (event.key == Key.Escape && diagnosticCardVisible) {
+                                diagnosticDismissedAt =
+                                    state.cursor.line to state.cursor.col
+                                return@onPreviewKeyEvent true
+                            }
+                            if (event.key == Key.F8 &&
+                                state.decorations.diagnostics.isNotEmpty()
+                            ) {
+                                navigateDiagnostic(forward = !event.isShiftPressed)
                                 return@onPreviewKeyEvent true
                             }
                             if (event.key == Key.Escape && searchVisible) {
@@ -1361,6 +1422,49 @@ public fun SweetEditorView(
                             }
                             .onSizeChanged { selectionToolbarSize = it },
                     )
+                }
+                if (diagnosticCardVisible) {
+                    // Anchored to the caret line from the core frame,
+                    // below it or above near the bottom edge, clamped
+                    // to the viewport; measured size feeds next frame.
+                    val model = coreModel
+                    val cardOffset = diagnosticCardOffset(
+                        anchorX = model?.cursor?.x ?: viewport.width / 2f,
+                        lineTop = model?.cursor?.y ?: 0f,
+                        lineBottom = model?.let { it.cursor.y + it.cursor.height } ?: 0f,
+                        cardWidth = if (diagnosticCardSize.width > 0) {
+                            diagnosticCardSize.width.toFloat()
+                        } else {
+                            320f * density
+                        },
+                        cardHeight = if (diagnosticCardSize.height > 0) {
+                            diagnosticCardSize.height.toFloat()
+                        } else {
+                            120f * density
+                        },
+                        viewportWidth = viewport.width.toFloat(),
+                        viewportHeight = viewport.height.toFloat(),
+                        gap = 8f * density,
+                        margin = 8f * density,
+                    )
+                    Box(
+                        Modifier
+                            .align(Alignment.TopStart)
+                            .offset {
+                                IntOffset(cardOffset.x.toInt(), cardOffset.y.toInt())
+                            }
+                            .onSizeChanged { diagnosticCardSize = it },
+                    ) {
+                        diagnosticCard(
+                            caretDiagnostics,
+                            { navigateDiagnostic(forward = false) },
+                            { navigateDiagnostic(forward = true) },
+                            {
+                                diagnosticDismissedAt =
+                                    state.cursor.line to state.cursor.col
+                            },
+                        )
+                    }
                 }
                 if (searchVisible) {
                     SweetEditorSearchBar(

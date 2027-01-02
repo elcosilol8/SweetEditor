@@ -64,6 +64,12 @@ selectedIndex, onSelect)`; the slot signature is
 the same keyboard selection (Up/Down move, Enter/Tab accept, Escape
 dismisses). `DefaultCompletionPopup(items, theme, onPick)` remains
 as a compatibility wrapper.
+Diagnostics are readable in the view: with the caret on a diagnostic
+the Material 3 `SweetEditorDiagnosticCard` shows severity, message,
+source and position, with previous/next/close; F8 / Shift+F8 jump
+between problems (also read-only), Escape dismisses until the caret
+moves. The `diagnosticCard` slot replaces the card; pure helpers
+`diagnosticsAt` and `adjacentDiagnostic` expose the same rules.
 
 ## State (`sweeteditor-core`)
 

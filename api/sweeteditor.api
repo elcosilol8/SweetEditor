@@ -38,7 +38,8 @@ core: EditorDocument, TokenKind, SyntaxSpan, FoldRange, Selection,
   encodeLineDiagnostics, encodeBatchTextStyles, encodeCharPairs
 compose: SweetEditorTheme, SweetEditorView, DefaultCompletionPopup,
   CompletionPopup, SweetEditorSearchBar, sweetEditorThemeFromMaterialTheme,
-  SelectionToolbarAction, selectionToolbarActions, SweetEditorSelectionToolbar
+  SelectionToolbarAction, selectionToolbarActions, SweetEditorSelectionToolbar,
+  SweetEditorDiagnosticCard, diagnosticsAt, adjacentDiagnostic
 native: NativeLoadResult, SweetEditorNative, NativeDocumentBridge,
   UnavailableNativeBridge, nativeBridge, NativeTextMeasurer,
   NativeEditorSession, SearchActionKind, DecorationBatchKind,

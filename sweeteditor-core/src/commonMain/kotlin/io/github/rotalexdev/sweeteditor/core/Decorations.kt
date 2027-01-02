@@ -12,6 +12,10 @@ public data class LayerSpan(
     public val styleId: Int,
 )
 
+/**
+ * Diagnostic severity; ordinals are the core's `DiagnosticSeverity`
+ * wire values (0=[ERROR]..3=[HINT]), so never reorder.
+ */
 public enum class DiagnosticSeverity { ERROR, WARNING, INFO, HINT }
 
 /** Host diagnostic: underline + gutter marker + message. */
@@ -31,6 +35,11 @@ public data class InlayHint(
     public val text: String,
     public val kind: InlayKind = InlayKind.TYPE,
 )
+/**
+ * What an [InlayHint] label means. [TYPE] and [PARAMETER] both encode
+ * as core text hints; [ICON] encodes as a core icon hint carrying its
+ * text label, since this model has no host icon id for hints.
+ */
 public enum class InlayKind { TYPE, PARAMETER, ICON }
 
 /** Ghost/phantom text (e.g. AI suggestion) rendered after [col], not in document. */
@@ -61,7 +70,10 @@ public data class EditorDecorations(
     public val diff: EditorDiff = EditorDiff.Empty,
     public val gutterIcons: List<GutterIcon> = emptyList(),
 ) {
-    public companion object { public val Empty: EditorDecorations = EditorDecorations() }
+    public companion object {
+        /** No decorations at all; the starting snapshot for hosts. */
+        public val Empty: EditorDecorations = EditorDecorations()
+    }
 }
 
 /** Completion item; [snippet] may contain $1..$n tabstops and $0 final stop. */
@@ -72,6 +84,7 @@ public data class CompletionItem(
     public val kind: CompletionKind = CompletionKind.TEXT,
     public val snippet: Boolean = false,
 )
+/** Completion item category; host-side only, used to badge items in the popup. */
 public enum class CompletionKind { TEXT, KEYWORD, FUNCTION, CLASS, PROPERTY, SNIPPET }
 
 /** Context handed to a [CompletionProvider]. */
@@ -87,8 +100,13 @@ public data class CompletionContext(
  * the editor filters/ranks and shows the popup. Disabled by default.
  */
 public interface CompletionProvider {
+    /** Whether completion is active; hosts opt in by returning true. */
     public val enabled: Boolean get() = false
+
+    /** Characters that auto-trigger [complete] when typed. */
     public val triggerChars: Set<Char> get() = setOf('.')
+
+    /** Candidates for [CompletionContext.prefix]; the editor filters and ranks them. */
     public fun complete(context: CompletionContext): List<CompletionItem> = emptyList()
 }
 

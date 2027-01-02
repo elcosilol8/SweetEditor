@@ -16,6 +16,11 @@ import io.github.rotalexdev.sweeteditor.core.EditorOptions
 private var loadedModule: SweetEditorCoreModule? = null
 private var preloadFailure: String? = null
 
+/**
+ * Loads and caches the Emscripten core module; false when it cannot
+ * load. Required before [createNativeEditorSession] on JS/Wasm because
+ * instantiation is asynchronous while session creation is not.
+ */
 public actual suspend fun preloadSweetEditorCore(): Boolean {
     if (loadedModule != null) return true
     return try {
@@ -59,6 +64,7 @@ private fun requireCoreModule(): SweetEditorCoreModule {
     )
 }
 
+/** JS/Wasm bridge over the preloaded Emscripten module; unavailable until [preloadSweetEditorCore] succeeds. */
 public actual fun nativeBridge(): NativeDocumentBridge = WebNativeDocumentBridge
 
 private object WebNativeDocumentBridge : NativeDocumentBridge {
@@ -89,6 +95,7 @@ private object WebNativeDocumentBridge : NativeDocumentBridge {
     }
 }
 
+/** JS/Wasm session over the Emscripten module; throws when not preloaded (see expect). */
 public actual fun createNativeEditorSession(
     initialText: String,
     measurer: NativeTextMeasurer,

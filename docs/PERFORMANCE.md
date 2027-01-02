@@ -1,0 +1,78 @@
+# Performance — large-file smoke test
+
+## What exists
+
+`LargeFilePerfTest`
+(`sweeteditor-native/src/jvmTest/kotlin/io/github/rotalexdev/sweeteditor/native/LargeFilePerfTest.kt`)
+exercises the real compiled native core — there is no Kotlin fallback
+engine to measure instead — over one deterministic document:
+
+- **100,000 lines**, generated in code (no fixture file, no randomness,
+  no trailing newline). Every 100th line carries the token
+  `PERF_NEEDLE` exactly once, so search has exactly 1,000 matches.
+- Fixed-width text measurer (8px per character, ascent −11 / descent 3),
+  so layout cost does not depend on the host's fonts.
+- A 1,000-line warm-up session runs first, so library load, JIT and
+  measurer-trampoline costs do not land in the measured open phase.
+
+Measured phases, each printed to stdout as
+`PERF <phase> ms=<n> budgetMs=<n>`:
+
+| Phase | Work | Budget |
+|---|---|---|
+| `open+firstRender` | Create session over the full text, set 800×600 viewport, build first render model | 15 s |
+| `renderModel x60` | 60 steady-state frames at one position | 15 s |
+| `scrollJumps x100 (+render each)` | 100 scroll jumps spread over the whole document, one frame each, plus a raw pixel scroll back to origin | 15 s |
+| `search needle + findNext x50` | Case-sensitive search (asserts exactly 1,000 matches), 50 × find-next, clear | 15 s |
+| `edit insert+backspace x200 + undo/redo` | 200 scattered insert+backspace pairs (net zero) plus one undo/redo cycle | 15 s |
+
+Correctness is asserted inside the timed phases, not just speed: line
+count stays 100,000, the middle line round-trips through the core, every
+render model is non-empty and **viewport-sized** (≤ 500 lines for a
+600px viewport — never document-sized), and the search match count and
+current index are exact/in-range. All phases run even if one exceeds its
+budget; failures are reported together at the end.
+
+## Why the budgets are generous
+
+This is a regression tripwire, not a micro-benchmark. Budgets are in
+seconds — orders of magnitude above a healthy run — so shared CI
+hardware cannot flake it, while an accidental O(n²) in open, layout,
+scroll, search or edit on 100k lines still trips it. The printed `PERF`
+lines are the real signal: watch them drift in CI logs before touching
+a budget. Tightening budgets belongs in a dedicated benchmark harness
+(repeated runs, percentiles, pinned hardware), not in this test.
+
+## How to run
+
+The test is opt-in, following the existing `NativeRoundTripTest`
+convention: without `SWEETEDITOR_NATIVE=1` it prints a skip line and
+returns, so the plain `jvmTest` run stays fast on machines without the
+built native library. With the variable set, a library that fails to
+load is a hard failure, never a skip.
+
+In the `native` CI job shape (library already built by the JNI plugin):
+
+```sh
+export SWEETEDITOR_NATIVE=1
+export SWEETEDITOR_LIBDIR=$PWD/sweeteditor-native/build/generated/sweeteditor-jni/jvm/resources/jni/linux-x86_64
+./gradlew :sweeteditor-native:jvmTest --tests "*LargeFilePerfTest*" --stacktrace
+```
+
+Note: the current `native` CI job filters `jvmTest` to
+`*NativeEditorSessionTest*`, so this test does **not** run in CI yet.
+Adding it there is a one-line filter change (`--tests "*LargeFilePerfTest*"`
+alongside the existing one) for whoever owns the workflow; it was left
+untouched here on purpose.
+
+## Limits
+
+- JVM target only. Android/iOS/JS/Wasm run the same core through other
+  bindings; their large-file behaviour is not measured by this test.
+- One document shape (short uniform code-like lines). Long lines, soft
+  wrap, folding, decorations/spans over the whole file and IME are not
+  covered.
+- Wall-clock single run per phase: no percentiles, no allocation or
+  memory measurement, no comparison baseline stored anywhere.
+- The measurer is synthetic; a real Compose text measurer adds its own
+  cost on top of what is measured here.

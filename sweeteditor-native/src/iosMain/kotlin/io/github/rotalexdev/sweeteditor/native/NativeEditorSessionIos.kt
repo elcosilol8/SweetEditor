@@ -242,6 +242,7 @@ internal class CinteropNativeBridge : NativeDocumentBridge {
     }
 }
 
+/** iOS bridge over cinterop against the statically linked core; see the expect declaration for the contract. */
 public actual fun nativeBridge(): NativeDocumentBridge = CinteropNativeBridge()
 
 internal class IosNativeEditorSession(
@@ -1051,6 +1052,7 @@ internal class IosNativeEditorSession(
     }
 }
 
+/** iOS session over cinterop; throws when the native session cannot be created (see expect). */
 public actual fun createNativeEditorSession(
     initialText: String,
     measurer: NativeTextMeasurer,

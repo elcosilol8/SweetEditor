@@ -95,6 +95,7 @@ internal class JniNativeBridge : NativeDocumentBridge {
     }
 }
 
+/** Android bridge over the JNI shim; see the expect declaration for the contract. */
 public actual fun nativeBridge(): NativeDocumentBridge = JniNativeBridge()
 
 /**
@@ -295,6 +296,7 @@ internal class JniNativeEditorSession(private var handle: Long) : NativeEditorSe
     }
 }
 
+/** Android session over the JNI shim; throws when the native library fails to load (see expect). */
 public actual fun createNativeEditorSession(
     initialText: String,
     measurer: NativeTextMeasurer,

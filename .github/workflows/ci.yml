@@ -290,7 +290,7 @@ jobs:
           export SWEETEDITOR_LIBDIR=$PWD/sweeteditor-native/build/generated/sweeteditor-jni/jvm/resources/jni/linux-x86_64
           echo "SWEETEDITOR_LIBDIR=$SWEETEDITOR_LIBDIR"
           ls -lh "$SWEETEDITOR_LIBDIR"
-          ./gradlew :sweeteditor-native:jvmTest --tests "*NativeEditorSessionTest*" --stacktrace
+          ./gradlew :sweeteditor-native:jvmTest --tests "*NativeEditorSessionTest*" --tests "*LargeFilePerfTest*" --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: sweeteditor-native-libs

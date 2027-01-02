@@ -1,5 +1,15 @@
 # Changelog
 ## Unreleased
+- Diagnostic card: caret on a diagnostic shows a Material 3 card
+  (severity, message, source, position) with previous/next/close;
+  F8 / Shift+F8 navigate problems, Escape dismisses. Slot
+  `diagnosticCard` plus pure `diagnosticsAt`/`adjacentDiagnostic`.
+- KDoc: every public type/member/function in core and native now
+  carries KDoc (29 undocumented real API entries closed; constructor
+  properties stay covered by their class KDoc).
+- Large-file perf: deterministic 100k-line native test (open, render,
+  scroll, search, edit) with generous anti-flaky budgets, run in the
+  native CI job; see docs/PERFORMANCE.md.
 - APK size: the core is built static-only and linked into the JNI
   library, so no separate `libsweeteditor.so` (24+ MB per ABI with
   debug info) ships in the AAR/APK/jar; `:sample-android` builds

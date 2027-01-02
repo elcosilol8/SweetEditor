@@ -8,9 +8,15 @@ package io.github.rotalexdev.sweeteditor.core
  * Columns are UTF-16 code units, matching Kotlin [String] indexing.
  */
 public data class EditorDocument(val text: String, val languageId: String? = null, val version: Long = 0) {
+    /** [text] split on LF; always at least one line, so line indexes are safe to clamp against. */
     public val lines: List<String> = text.split("\n")
 }
 
+/**
+ * Syntax category of a [SyntaxSpan]. Host-side only: the host maps each
+ * kind to a registered style id when encoding spans for the core, so
+ * kinds never cross the wire as ordinals.
+ */
 public enum class TokenKind { KEYWORD, STRING, NUMBER, COMMENT, TYPE, PLAIN }
 
 /** One syntax span on one line, fed to the compiled core as a decoration. */
@@ -53,6 +59,7 @@ public data class Selection(val startLine: Int, val startCol: Int, val endLine: 
  * renders anything itself.
  */
 public fun interface SyntaxProvider {
+    /** Syntax spans for [doc]; recomputed per snapshot, never cached against a stale one. */
     public fun spans(doc: EditorDocument): List<SyntaxSpan>
 }
 
@@ -61,6 +68,7 @@ public fun interface SyntaxProvider {
  * compiled core, which owns folding state and hidden-line layout.
  */
 public fun interface FoldProvider {
+    /** Foldable ranges for [doc]; the core owns which of them are folded. */
     public fun folds(doc: EditorDocument): List<FoldRange>
 }
 
