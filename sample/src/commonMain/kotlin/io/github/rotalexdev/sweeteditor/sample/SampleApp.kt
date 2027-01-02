@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -473,7 +474,7 @@ public fun SampleApp(modifier: Modifier = Modifier) {
                 },
                 theme = theme,
                 currentLine = state.cursor.line,
-                modifier = Modifier.width(240.dp).fillMaxSize(),
+                modifier = Modifier.width(240.dp).fillMaxHeight(),
                 onPick = { symbol ->
                     state.requestGoto(symbol.line, symbol.column)
                     status = "Symbol: ${symbol.name} (line ${symbol.line + 1})"
