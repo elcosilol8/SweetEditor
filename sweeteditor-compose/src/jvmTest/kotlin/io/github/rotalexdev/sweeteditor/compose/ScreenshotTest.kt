@@ -5,7 +5,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.unit.Density
 import io.github.rotalexdev.sweeteditor.core.Diagnostic
 import io.github.rotalexdev.sweeteditor.core.DiagnosticSeverity
@@ -13,11 +12,12 @@ import io.github.rotalexdev.sweeteditor.core.EditorDecorations
 import io.github.rotalexdev.sweeteditor.core.EditorDocument
 import io.github.rotalexdev.sweeteditor.core.InlayHint
 import io.github.rotalexdev.sweeteditor.core.SweetEditorState
+import java.io.ByteArrayInputStream
 import java.io.File
+import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertTrue
 import org.jetbrains.skia.EncodedImageFormat
-import org.jetbrains.skia.Image
 
 /**
  * Real offscreen capture of [SweetEditorView] through Compose Desktop's
@@ -83,12 +83,16 @@ class ScreenshotTest {
             // the settled frame that gets captured.
             scene.render()
             Thread.sleep(300)
-            val bitmap = scene.render()
-            assertTrue(bitmap.width == width && bitmap.height == height)
-
-            val pixels = IntArray(width * height)
-            bitmap.readPixels(pixels, 0, 0, width, height, 0, width)
-            val background = pixels.groupingBy { it }.eachCount().maxByOrNull { it.value }
+            // ImageComposeScene.render() returns a Skia Image in
+            // CMP 1.12; encode it once and decode for pixel checks.
+            val image = scene.render()
+            assertTrue(image.width == width && image.height == height)
+            val png = image.encodeToData(EncodedImageFormat.PNG)?.bytes
+            assertTrue(png != null && png.size > 4_000, "capture PNG too small: ${png?.size}")
+            val decoded = ImageIO.read(ByteArrayInputStream(png))
+            assertTrue(decoded != null && decoded.width == width && decoded.height == height)
+            val pixels = decoded.getRGB(0, 0, width, height, null, 0, width)
+            val background = pixels.asList().groupingBy { it }.eachCount().maxByOrNull { it.value }
             val distinctColors = pixels.toHashSet().size
             val brightPixels = pixels.count { pixel ->
                 val r = (pixel shr 16) and 0xFF
@@ -103,10 +107,6 @@ class ScreenshotTest {
             assertTrue(distinctColors > 24, "capture looks blank/flat: $distinctColors colors")
             assertTrue(brightPixels > 200, "capture has no visible text pixels: $brightPixels")
 
-            val png = Image.makeFromBitmap(bitmap.asSkiaBitmap())
-                .encodeToData(EncodedImageFormat.PNG)
-                ?.bytes
-            assertTrue(png != null && png.size > 4_000, "capture PNG too small: ${png?.size}")
             val file = File("build/captures/editor-capture.png").apply { parentFile.mkdirs() }
             file.writeBytes(png)
             println("capture: ${file.absolutePath} ${png.size} bytes, $distinctColors colors")
