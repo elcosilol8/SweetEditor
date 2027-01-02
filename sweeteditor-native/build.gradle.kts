@@ -113,6 +113,8 @@ tasks.matching { it.name == "jsProcessResources" || it.name == "wasmJsProcessRes
 
 tasks.withType<Test> {
     System.getenv("SWEETEDITOR_LIBDIR")?.let { systemProperty("java.library.path", it) }
+    // LargeFilePerfTest phase timings must land in CI logs.
+    testLogging { showStandardStreams = true }
 }
 
 apply(plugin = "maven-publish")
