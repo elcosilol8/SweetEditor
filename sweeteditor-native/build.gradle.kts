@@ -132,13 +132,13 @@ extensions.configure<org.gradle.api.publish.PublishingExtension> {
 // there). Source links point at the CI-account repo until the owner
 // moves the project; reportUndocumented keeps missing KDoc visible
 // in the CI log without failing the build on day one.
-extensions.configure<org.jetbrains.dokka.gradle.DokkaExtension> {
+tasks.withType<org.jetbrains.dokka.gradle.DokkaTask>().configureEach {
     moduleName.set("SweetEditor Native")
     dokkaSourceSets.configureEach {
         reportUndocumented.set(true)
         sourceLink {
             localDirectory.set(file("src"))
-            remoteUrl.set(URI("https://github.com/elcosilol8/SweetEditor/tree/main/sweeteditor-native/src"))
+            remoteUrl.set(URI("https://github.com/elcosilol8/SweetEditor/tree/main/sweeteditor-native/src").toURL())
             remoteLineSuffix.set("#L")
         }
     }
