@@ -87,3 +87,14 @@ class KeyChordMappingTest {
         assertFalse(isSequenceStart(keymap.bindings, KeyChord.ctrl('Q')))
     }
 }
+
+class LineNumberLabelTest {
+    @Test
+    fun absoluteRelativeAndOff() {
+        assertEquals("12", lineNumberLabel(12, cursorLine = 4, relative = false))
+        assertEquals("12", lineNumberLabel(12, cursorLine = 11, relative = true))
+        assertEquals("7", lineNumberLabel(12, cursorLine = 4, relative = true))
+        assertEquals("3", lineNumberLabel(2, cursorLine = 4, relative = true))
+        assertNull(lineNumberLabel(0, cursorLine = 4, relative = true))
+    }
+}

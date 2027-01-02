@@ -89,7 +89,7 @@ internal fun syntaxOutline(lines: List<String>, language: SyntaxLanguage): List<
 }
 
 /** Blank out string/comment/preprocessor spans, preserving columns. */
-private fun maskLine(
+internal fun maskLine(
     line: String,
     spans: List<io.github.rotalexdev.sweeteditor.core.SyntaxSpan>,
 ): String {

@@ -215,7 +215,7 @@ Hosts driving a session directly use `search(...)`,
 `SweetEditorDefaults.options`, plus `FONT_SIZE_SP` /
 `LINE_HEIGHT_MULTIPLIER`): `wrapMode` (`WrapMode`), `tabSize`,
 `insertSpaces`, `autoIndent`, `foldArrowMode` (`FoldArrowMode`),
-`gutterVisible`, `gutterSticky`, `lineNumbers`, `renderWhitespace`
+`gutterVisible`, `gutterSticky`, `lineNumbers`/`relativeLineNumbers` (painter-honored), `renderWhitespace`
 (`WhitespaceMode`), `renderLineBreaks`, `indentGuides`,
 `bracketMatching`, `scrollbar` (`ScrollbarConfig`: `thicknessPx`,
 `minThumbPx`, `thumbHitPaddingPx`, `mode` (`ScrollbarMode`:

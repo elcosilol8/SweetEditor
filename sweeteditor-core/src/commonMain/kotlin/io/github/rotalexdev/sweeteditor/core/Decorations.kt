@@ -51,6 +51,36 @@ public data class CodeLens(public val line: Int, public val title: String, publi
 /** Clickable link range. */
 public data class EditorLink(public val line: Int, public val start: Int, public val end: Int, public val target: String)
 
+/**
+ * Document highlight kind; ordinals are the core wire values
+ * (0=[TEXT], 1=[READ], 2=[WRITE]), so never reorder.
+ */
+public enum class DocumentHighlightKind { TEXT, READ, WRITE }
+
+/**
+ * One occurrence of the symbol under the caret, highlighted in the
+ * document (language-server document highlights). [start]..[end]
+ * are UTF-16 columns on [line].
+ */
+public data class DocumentHighlight(
+    public val line: Int,
+    public val start: Int,
+    public val end: Int,
+    public val kind: DocumentHighlightKind = DocumentHighlightKind.TEXT,
+)
+
+/**
+ * Host seam for document highlights: occurrences of the word at
+ * [cursor] in [document]. Why a provider instead of a decoration
+ * snapshot: occurrences depend on the caret, so the view re-queries
+ * on caret/document change like structure providers. Return empty
+ * for no highlight (caret not on a word, unknown language).
+ */
+public interface DocumentHighlightProvider {
+    /** Occurrences of the symbol at [cursor]; empty means none. */
+    public fun highlights(document: EditorDocument, cursor: Cursor): List<DocumentHighlight>
+}
+
 /** Gutter icon marker. */
 public data class GutterIcon(public val line: Int, public val iconId: Int, public val tooltip: String? = null)
 
@@ -69,6 +99,8 @@ public data class EditorDecorations(
      */
     public val diff: EditorDiff = EditorDiff.Empty,
     public val gutterIcons: List<GutterIcon> = emptyList(),
+    /** Symbol occurrences; forwarded to the core highlight channel. */
+    public val documentHighlights: List<DocumentHighlight> = emptyList(),
 ) {
     public companion object {
         /** No decorations at all; the starting snapshot for hosts. */

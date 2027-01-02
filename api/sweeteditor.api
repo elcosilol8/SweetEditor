@@ -10,7 +10,9 @@ core: EditorDocument, TokenKind, SyntaxSpan, FoldRange, Selection,
   InlayKind, GhostText, CodeLens, EditorLink, DiffKind, DiffSpan,
   DiffIntraLineStyles, DiffChange, EditorDiff,
   GutterIcon, EditorDecorations, GotoBehavior, GotoRequest, CompletionItem, CompletionKind,
-  CompletionTextEdit, EditorBuiltinCommand, KeyModifier, EditorKey, KeyChord,
+  CompletionTextEdit, DocumentHighlightKind, DocumentHighlight,
+  DocumentHighlightProvider,
+  EditorBuiltinCommand, KeyModifier, EditorKey, KeyChord,
   EditorKeyBinding, EditorKeymap, EditorKeymapBuilder, editorKeymap,
   CompletionContext, CompletionProvider, WordCompletionProvider,
   ExpandedSnippet, expandSnippet, WrapMode, FoldArrowMode,
@@ -58,12 +60,13 @@ native: NativeLoadResult, SweetEditorNative, NativeDocumentBridge,
   typed command/query extensions in NativeEditorCommands.kt
   (scroll/gesture/IME/fold/line-ops/linked/queries),
   FAR_GOTO_THRESHOLD_LINES, estimatedScrollYForLine, isFarGoto,
-  gotoPositionFast, scrollToLineFast (FarGoto.kt)
+  gotoPositionFast, scrollToLineFast, gotoScrollCorrectionPx (FarGoto.kt)
 syntax: SyntaxLanguage, SyntaxTheme, SyntaxThemeBuilder, syntaxTheme,
   SyntaxHighlighter, SyntaxHighlighterBuilder, syntaxHighlighter,
   IncrementalHighlighter, SyntaxFoldProvider, SyntaxHighlighter.foldProvider,
   SyntaxStructureProvider, SyntaxHighlighter.structureProvider,
-  SyntaxOutlineProvider, SyntaxHighlighter.outlineProvider
+  SyntaxOutlineProvider, SyntaxHighlighter.outlineProvider,
+  SyntaxDocumentHighlightProvider, SyntaxHighlighter.documentHighlightProvider
 textmate: TextMateException, TextMateGrammar, TextMateScopeMapping,
   TextMateHighlighter, TextMateIncrementalHighlighter,
   TextMateGrammarRegistry, TextMateGrammar.matchesFirstLine,

@@ -52,6 +52,7 @@ import io.github.rotalexdev.sweeteditor.core.InlayHint
 import io.github.rotalexdev.sweeteditor.core.SweetEditorState
 import io.github.rotalexdev.sweeteditor.syntax.SyntaxLanguage
 import io.github.rotalexdev.sweeteditor.syntax.foldProvider
+import io.github.rotalexdev.sweeteditor.syntax.documentHighlightProvider
 import io.github.rotalexdev.sweeteditor.syntax.outlineProvider
 import io.github.rotalexdev.sweeteditor.syntax.structureProvider
 import io.github.rotalexdev.sweeteditor.syntax.syntaxHighlighter
@@ -399,6 +400,7 @@ public fun SampleApp(modifier: Modifier = Modifier) {
     // Outline symbols from the same lexers: sticky scroll in the
     // view plus the toggleable outline panel beside it.
     val outlineProvider = remember { highlighter.outlineProvider() }
+    val documentHighlightProvider = remember { highlighter.documentHighlightProvider() }
     var outlineVisible by remember { mutableStateOf(false) }
     // TextMate path: grammar JSON parsed once, incremental provider
     // like the built-in lexers. The chip row toggles it.
@@ -558,6 +560,7 @@ public fun SampleApp(modifier: Modifier = Modifier) {
             foldProvider = if (useTextMate) null else foldProvider,
             structureProvider = if (useTextMate) null else structureProvider,
             outlineProvider = if (useTextMate) null else outlineProvider,
+            documentHighlightProvider = if (useTextMate) null else documentHighlightProvider,
             modifier = Modifier.weight(1f).fillMaxSize(),
             theme = theme,
             editable = editable,

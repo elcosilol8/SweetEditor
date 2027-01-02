@@ -169,3 +169,29 @@ private fun NativeEditorSession.estimatedMetrics(): EstimatedMetrics? {
     if (!(lineHeight > 0f)) return null
     return EstimatedMetrics(lineHeight, scroll.viewportHeight, scroll.scrollX)
 }
+
+/**
+ * Scroll correction after an estimated far goto, in px to add to
+ * scrollY: where the caret row actually landed ([cursorY], viewport
+ * coordinates from the render model after the estimated scroll)
+ * versus where [behavior] wants it. Zero when already within
+ * [tolerancePx] — the common case once the core's visible-range
+ * layout settles — so hosts only re-scroll on real drift (wrapped
+ * lines, CodeLens rows or folds above the target). Pure: the view
+ * reads the render model, this decides the delta.
+ */
+public fun gotoScrollCorrectionPx(
+    cursorY: Float,
+    cursorHeightPx: Float,
+    viewportHeightPx: Float,
+    behavior: GotoBehavior = GotoBehavior.TOP,
+    tolerancePx: Float = 1f,
+): Float {
+    val desired = when (behavior) {
+        GotoBehavior.TOP -> 0f
+        GotoBehavior.CENTER -> (viewportHeightPx - cursorHeightPx) / 2f
+        GotoBehavior.BOTTOM -> viewportHeightPx - cursorHeightPx
+    }.coerceAtLeast(0f)
+    val delta = cursorY - desired
+    return if (abs(delta) <= tolerancePx) 0f else delta
+}

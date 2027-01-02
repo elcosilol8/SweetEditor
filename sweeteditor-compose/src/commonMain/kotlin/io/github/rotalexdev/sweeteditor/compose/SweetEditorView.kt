@@ -89,6 +89,7 @@ import io.github.rotalexdev.sweeteditor.core.CoreTextEdit
 import io.github.rotalexdev.sweeteditor.core.CoreTextPosition
 import io.github.rotalexdev.sweeteditor.core.CoreTextRange
 import io.github.rotalexdev.sweeteditor.core.Diagnostic
+import io.github.rotalexdev.sweeteditor.core.DocumentHighlightProvider
 import io.github.rotalexdev.sweeteditor.core.EditorBuiltinCommand
 import io.github.rotalexdev.sweeteditor.core.EditorKeymap
 import io.github.rotalexdev.sweeteditor.core.KeyChord
@@ -128,6 +129,7 @@ import io.github.rotalexdev.sweeteditor.native.clearMatchedBrackets
 import io.github.rotalexdev.sweeteditor.native.createNativeEditorSession
 import io.github.rotalexdev.sweeteditor.native.ensureCursorVisible
 import io.github.rotalexdev.sweeteditor.native.gotoPositionFast
+import io.github.rotalexdev.sweeteditor.native.gotoScrollCorrectionPx
 import io.github.rotalexdev.sweeteditor.native.applyTextEdits
 import io.github.rotalexdev.sweeteditor.native.handleGestureEvent
 import io.github.rotalexdev.sweeteditor.native.handleKeyEvent
@@ -260,6 +262,7 @@ public fun SweetEditorView(
     initialFoldedLines: Set<Int> = emptySet(),
     structureProvider: StructureProvider? = null,
     outlineProvider: OutlineProvider? = null,
+    documentHighlightProvider: DocumentHighlightProvider? = null,
     stickyScroll: Boolean = true,
     stickyScrollMaxRows: Int = 5,
     onOutlineSymbolClick: ((DocumentSymbol) -> Unit)? = null,
@@ -446,7 +449,28 @@ public fun SweetEditorView(
         val active = session ?: return@LaunchedEffect
         val request = state.pendingGoto ?: return@LaunchedEffect
         state.consumeGoto(request)
-        active.gotoPositionFast(request.line, request.column, request.behavior)
+        val estimated = active.gotoPositionFast(
+            request.line, request.column, request.behavior,
+        )
+        if (estimated) {
+            // Drift correction: the estimated scroll assumed uniform
+            // line heights; once the core lays out the visible
+            // neighbourhood the caret row's real Y is in the render
+            // model, so nudge scroll by the exact delta instead of
+            // leaving the target off-screen on wrapped/folded files.
+            val model = active.renderModel()
+            if (model != null && viewport.height > 0) {
+                val correction = gotoScrollCorrectionPx(
+                    cursorY = model.cursor.y,
+                    cursorHeightPx = model.cursor.height,
+                    viewportHeightPx = viewport.height.toFloat(),
+                    behavior = request.behavior,
+                )
+                if (correction != 0f) {
+                    active.setScroll(model.scrollX, model.scrollY + correction)
+                }
+            }
+        }
         syncNative(active)
     }
     // IME is the sole text entry while a core session is live:
@@ -711,7 +735,7 @@ public fun SweetEditorView(
     }
     val coreModel = remember(
         session, tick, viewport, effectiveEditable, editorTheme, state.document,
-        syntaxProvider, foldProvider,
+        syntaxProvider, foldProvider, documentHighlightProvider, state.cursor,
         foldedStarts, state.decorations, state.options, dismissedGhosts,
     ) {
         session?.let { s ->
@@ -737,14 +761,23 @@ public fun SweetEditorView(
             // not cover, so host spans win without going stale. A null
             // provider feeds nothing (and clears what a previous
             // provider fed, via the empty batch).
-            s.applyDecorations(
-                if (dismissedGhosts.isEmpty()) {
-                    state.decorations
+            // Document highlights: host decorations win; otherwise
+            // the provider's occurrences for the caret word feed the
+            // core highlight channel (re-queried per frame build,
+            // which caret moves already trigger via tick).
+            val providerHighlights =
+                if (state.decorations.documentHighlights.isEmpty()) {
+                    documentHighlightProvider
+                        ?.highlights(state.document, state.cursor)
+                        .orEmpty()
                 } else {
-                    state.decorations.copy(
-                        ghostText = state.decorations.ghostText - dismissedGhosts,
-                    )
-                },
+                    state.decorations.documentHighlights
+                }
+            s.applyDecorations(
+                state.decorations.copy(
+                    ghostText = state.decorations.ghostText - dismissedGhosts,
+                    documentHighlights = providerHighlights,
+                ),
             )
             val hostSyntaxLines = state.decorations.spans
                 .filter { it.layer == SpanLayer.SYNTAX }
@@ -1813,6 +1846,9 @@ public fun SweetEditorView(
                             cursorVisible = cursorBlinkOn,
                             gutterGlyphs = gutterGlyphs,
                             emphasizedFoldLine = hoverFoldLine ?: state.cursor.line,
+                            showLineNumbers = state.options.lineNumbers,
+                            relativeLineNumbers = state.options.relativeLineNumbers,
+                            cursorLine = state.cursor.line,
                         )
                         // Magnifier: while a touch drag selects, a
                         // zoomed copy of the same core frame floats
@@ -1842,6 +1878,10 @@ public fun SweetEditorView(
                                             drawCoreRenderModel(
                                                 coreModel, measurer, style, editorTheme,
                                                 gutterGlyphs = gutterGlyphs,
+                                                showLineNumbers = state.options.lineNumbers,
+                                                relativeLineNumbers =
+                                                    state.options.relativeLineNumbers,
+                                                cursorLine = state.cursor.line,
                                             )
                                         }
                                     }

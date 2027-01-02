@@ -93,4 +93,18 @@ class FarGotoTest {
             assertEquals(19_999, s.cursorLine)
         }
     }
+
+    @Test
+    fun scrollCorrectionOnlyOnRealDrift() {
+        // Landed exactly where TOP wants it: no correction.
+        assertEquals(0f, gotoScrollCorrectionPx(0f, 20f, 600f, GotoBehavior.TOP))
+        assertEquals(0f, gotoScrollCorrectionPx(0.5f, 20f, 600f, GotoBehavior.TOP))
+        // Drifted 120px below the top: scroll down by the delta.
+        assertEquals(120f, gotoScrollCorrectionPx(120f, 20f, 600f, GotoBehavior.TOP))
+        // CENTER wants the row at (600-20)/2 = 290.
+        assertEquals(0f, gotoScrollCorrectionPx(290f, 20f, 600f, GotoBehavior.CENTER))
+        assertEquals(-90f, gotoScrollCorrectionPx(200f, 20f, 600f, GotoBehavior.CENTER))
+        // BOTTOM wants it at 580; overshoot below the viewport corrects down.
+        assertEquals(70f, gotoScrollCorrectionPx(650f, 20f, 600f, GotoBehavior.BOTTOM))
+    }
 }

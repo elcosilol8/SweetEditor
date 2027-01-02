@@ -1,5 +1,6 @@
 package io.github.rotalexdev.sweeteditor.native
 
+import io.github.rotalexdev.sweeteditor.core.CoreDocumentHighlight
 import io.github.rotalexdev.sweeteditor.core.CoreRenderModel
 import io.github.rotalexdev.sweeteditor.core.CoreSearchState
 import io.github.rotalexdev.sweeteditor.core.EditorDecorations
@@ -9,6 +10,7 @@ import io.github.rotalexdev.sweeteditor.core.SpanLayer
 import io.github.rotalexdev.sweeteditor.core.decodeCoreRenderModel
 import io.github.rotalexdev.sweeteditor.core.decodeCoreSearchState
 import io.github.rotalexdev.sweeteditor.core.encodeBatchCodeLens
+import io.github.rotalexdev.sweeteditor.core.encodeBatchDocumentHighlights
 import io.github.rotalexdev.sweeteditor.core.encodeBatchDiagnostics
 import io.github.rotalexdev.sweeteditor.core.encodeBatchGhostText
 import io.github.rotalexdev.sweeteditor.core.encodeBatchGutterIcons
@@ -788,6 +790,17 @@ public fun NativeEditorSession.applyDecorations(decorations: EditorDecorations) 
         DecorationBatchKind.DIAGNOSTICS,
         decorations.diagnostics.takeIf { it.isNotEmpty() }?.let(::encodeBatchDiagnostics),
     )
+    if (decorations.documentHighlights.isEmpty()) {
+        clearDocumentHighlights()
+    } else {
+        setBatchDocumentHighlights(
+            encodeBatchDocumentHighlights(
+                decorations.documentHighlights.map {
+                    CoreDocumentHighlight(it.line, it.start, it.end, it.kind.ordinal)
+                },
+            ),
+        )
+    }
     setDiff(decorations.diff)
 }
 

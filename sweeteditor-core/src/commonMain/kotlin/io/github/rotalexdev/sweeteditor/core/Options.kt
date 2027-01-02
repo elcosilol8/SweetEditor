@@ -88,8 +88,11 @@ public data class ScrollbarConfig(
  * [maxUndoStackSize], [keyChordTimeoutMs],
  * [revealSelectionEndOnSelectAll]) are encoded into the `create_editor`
  * payload, so changing them needs a new session. [lineNumbers],
- * [indentGuides] and [bracketMatching] have no core setter and stay
- * host-side declarations.
+ * [relativeLineNumbers], [indentGuides] and [bracketMatching] have
+ * no core setter: the view honors them host-side (the painter skips
+ * or relativizes line numbers, providers gate guides/matching), so
+ * they are real options, just not core-forwarded. The gutter width
+ * itself stays core-owned even with [lineNumbers] off.
  */
 public data class EditorOptions(
     public val wrapMode: WrapMode = WrapMode.NONE,
@@ -136,6 +139,8 @@ public data class EditorOptions(
     public val flingMaxVelocity: Float = 8000f,
     /** Create-time: select-all reveals the selection end (core default false). */
     public val revealSelectionEndOnSelectAll: Boolean = false,
+    /** Relative line numbers (distance from caret line, caret absolute); painter-honored. */
+    public val relativeLineNumbers: Boolean = false,
 )
 
 /** Defaults object, Compose-style. */

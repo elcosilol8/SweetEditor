@@ -1,5 +1,12 @@
 # Changelog
 ## Unreleased
+- Architecture gaps: `lineNumbers` is honored by the painter (was a
+  dead host-side declaration) plus `relativeLineNumbers`;
+  document highlights end to end (`DocumentHighlight` decorations
+  forwarded to the core channel, `DocumentHighlightProvider` seam,
+  syntax-module occurrences masked against strings/comments with
+  WRITE on the declaration line); far-goto drift correction nudges
+  scroll by the caret row's real delta after the estimated jump.
 - Desktop context menu: right-click raises a Material 3 menu
   (Cut/Copy/Paste/Select all greyed by selection/editable/clipboard
   state, stable shape) plus host `contextMenuItems` below a divider,

@@ -73,6 +73,9 @@ internal fun DrawScope.drawCoreRenderModel(
     cursorVisible: Boolean = true,
     gutterGlyphs: Map<Int, String> = emptyMap(),
     emphasizedFoldLine: Int? = null,
+    showLineNumbers: Boolean = true,
+    relativeLineNumbers: Boolean = false,
+    cursorLine: Int = -1,
 ) {
     drawRect(theme.background)
     for (effect in model.rangeEffects) {
@@ -106,9 +109,14 @@ internal fun DrawScope.drawCoreRenderModel(
             val top = line.lineNumberY - model.cursor.height.coerceAtLeast(1f)
             drawRect(Color(line.lineBackgroundColor), Offset(0f, top), Size(size.width, model.cursor.height))
         }
-        if (line.lineNumber > 0) {
+        val numberLabel = if (showLineNumbers) {
+            lineNumberLabel(line.lineNumber, cursorLine, relativeLineNumbers)
+        } else {
+            null
+        }
+        if (numberLabel != null) {
             val layout = measurer.measure(
-                line.lineNumber.toString(),
+                numberLabel,
                 baseStyle.copy(color = theme.gutter),
             )
             drawText(
@@ -235,4 +243,17 @@ internal fun DrawScope.drawScrollbar(bar: CoreScrollbar, color: Color) {
         topLeft = Offset(bar.thumbX, bar.thumbY),
         size = Size(bar.thumbWidth, bar.thumbHeight),
     )
+}
+
+/**
+ * Gutter label for [lineNumber] (1-based, 0 = no number row):
+ * absolute normally, distance from the caret line when [relative]
+ * (caret line itself stays absolute, Vim-style). Pure so the rule
+ * is testable without a canvas.
+ */
+internal fun lineNumberLabel(lineNumber: Int, cursorLine: Int, relative: Boolean): String? {
+    if (lineNumber <= 0) return null
+    if (!relative || cursorLine < 0) return lineNumber.toString()
+    val distance = kotlin.math.abs(lineNumber - 1 - cursorLine)
+    return if (distance == 0) lineNumber.toString() else distance.toString()
 }
