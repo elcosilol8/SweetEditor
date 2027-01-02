@@ -34,11 +34,28 @@ set(SWEETEDITOR_BUILD_WASM_EMBIND OFF CACHE BOOL "" FORCE)
 # skip the merged static library and link the core objects plus simdutf
 # directly into the JNI library instead; the result is the same
 # self-contained binary.
+# With SHARED and STATIC both OFF the core refuses to configure ("At
+# least one of SWEETEDITOR_BUILD_SHARED, SWEETEDITOR_BUILD_STATIC, or
+# SWEETEDITOR_BUILD_TESTS must be enabled"), so on Windows enable TESTS:
+# it also makes the core build the C API objects linked below. SHARED ON
+# is not an option here: the Gradle plugin copies every built .dll into
+# the jar, so a shared core would ship sweeteditor.dll next to the JNI
+# library. The test executables are excluded from ALL below, so nothing
+# extra is compiled or packaged.
 if(WIN32)
   set(SWEETEDITOR_BUILD_STATIC OFF CACHE BOOL "" FORCE)
+  set(SWEETEDITOR_BUILD_TESTS ON CACHE BOOL "" FORCE)
 endif()
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../../../external/SweetEditor
                  ${CMAKE_CURRENT_BINARY_DIR}/sweeteditor-core)
+if(WIN32)
+  foreach(_sweeteditor_test_target unit_tests perf_tests)
+    if(TARGET ${_sweeteditor_test_target})
+      set_target_properties(${_sweeteditor_test_target}
+                            PROPERTIES EXCLUDE_FROM_ALL TRUE)
+    endif()
+  endforeach()
+endif()
 find_package(JNI REQUIRED)
 add_library(sweeteditor_jni SHARED
     ${CMAKE_CURRENT_SOURCE_DIR}/../../main/cpp/sweeteditor_jni.cpp)
