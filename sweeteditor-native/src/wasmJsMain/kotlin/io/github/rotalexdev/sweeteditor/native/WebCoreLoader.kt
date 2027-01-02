@@ -78,7 +78,10 @@ private external fun callCoreFactory(namespace: JsAny): Promise<JsAny>
       const specifiers = [];
       const env = globalThis.process?.env?.SWEETEDITOR_C_ABI_JS;
       if (env) specifiers.push(env);
-      try {
+      // Node only: in a browser the import('node:fs') probe itself
+      // logs a CORS console error even though it is caught (found by
+      // the served-sample CI smoke on the Wasm distribution).
+      if (globalThis.process?.versions?.node) try {
         // Function-constructor import: a literal import('node:fs')
         // makes webpack fail the browser bundle ("Can't resolve
         // 'fs'"), even though this branch never runs in a browser.
