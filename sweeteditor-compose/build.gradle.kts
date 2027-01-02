@@ -8,11 +8,6 @@ kotlin {
         namespace = "io.github.rotalexdev.sweeteditor.compose"
         compileSdk = 37
         minSdk = 24
-        optimization {
-            keepRules {
-                file("consumer-rules.pro")
-            }
-        }
     }
     iosArm64()
     iosSimulatorArm64()
@@ -54,4 +49,14 @@ extensions.configure<org.jetbrains.dokka.gradle.DokkaExtension> {
             remoteLineSuffix.set("#L")
         }
     }
+}
+
+// The AGP 9 KMP androidLibrary target exposes no consumer-rules DSL
+// (consumerProguardFiles/optimization.keepRules do not resolve), so
+// ship consumer-rules.pro as the AAR's proguard.txt directly. CI
+// verifies it inside the published AAR; @Keep annotations on the
+// JNI/measurer classes are the second line of defense.
+tasks.withType<Zip>().matching { it.name.contains("Aar") }.configureEach {
+    duplicatesStrategy = DuplicatesStrategy.INCLUDE
+    from("consumer-rules.pro") { rename { "proguard.txt" } }
 }

@@ -1,5 +1,7 @@
 package io.github.rotalexdev.sweeteditor.native
 
+import androidx.annotation.Keep
+
 import io.github.rotalexdev.sweeteditor.core.CoreRenderModel
 import io.github.rotalexdev.sweeteditor.core.EditorOptions
 
@@ -10,6 +12,9 @@ import io.github.rotalexdev.sweeteditor.core.EditorOptions
  * source set, so each target's declarations stay next to its loader.
  * Calls are only made after a successful library load, never unguarded.
  */
+// @Keep: JNI symbols are name-based; R8 must not rename this object
+// or its external methods in minified consumers (see consumer-rules.pro).
+@Keep
 internal object NativeJni {
     external fun createDocument(text: String): Long
     external fun documentText(handle: Long): String?

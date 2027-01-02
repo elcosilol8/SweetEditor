@@ -12,6 +12,7 @@ compose-foundation = { group="org.jetbrains.compose.foundation", name="foundatio
 compose-material3 = { group="org.jetbrains.compose.material3", name="material3", version="1.9.0" }
 compose-desktop = { group="org.jetbrains.compose.desktop", name="desktop-jvm", version.ref="composeMultiplatform" }
 androidx-activity-compose = { group="androidx.activity", name="activity-compose", version="1.13.1" }
+androidx-annotation = { group="androidx.annotation", name="annotation", version="1.9.1" }
 [plugins]
 kotlin-multiplatform = { id="org.jetbrains.kotlin.multiplatform", version.ref="kotlin" }
 kotlin-android = { id="org.jetbrains.kotlin.android", version.ref="kotlin" }

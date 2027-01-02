@@ -68,11 +68,6 @@ kotlin {
         namespace = "io.github.rotalexdev.sweeteditor.native"
         compileSdk = 37
         minSdk = 24
-        optimization {
-            keepRules {
-                file("consumer-rules.pro")
-            }
-        }
     }
     // iOS cinterop against the MIT core. The static library is built by CI
     // (macOS job) into <root>/build/native-ios/<target>/libsweeteditor.a
@@ -102,6 +97,7 @@ kotlin {
     wasmJs { browser(); nodejs() }
     sourceSets {
         commonMain { dependencies { api(project(":sweeteditor-core")) } }
+        androidMain { dependencies { implementation(libs.androidx.annotation) } }
         commonTest { dependencies { implementation(kotlin("test")) } }
         // Compiled core module as a resource of both web targets.
         jsMain { resources.srcDir(copySweetEditorCoreWebResources) }
@@ -146,4 +142,14 @@ extensions.configure<org.jetbrains.dokka.gradle.DokkaExtension> {
             remoteLineSuffix.set("#L")
         }
     }
+}
+
+// The AGP 9 KMP androidLibrary target exposes no consumer-rules DSL
+// (consumerProguardFiles/optimization.keepRules do not resolve), so
+// ship consumer-rules.pro as the AAR's proguard.txt directly. CI
+// verifies it inside the published AAR; @Keep annotations on the
+// JNI/measurer classes are the second line of defense.
+tasks.withType<Zip>().matching { it.name.contains("Aar") }.configureEach {
+    duplicatesStrategy = DuplicatesStrategy.INCLUDE
+    from("consumer-rules.pro") { rename { "proguard.txt" } }
 }
