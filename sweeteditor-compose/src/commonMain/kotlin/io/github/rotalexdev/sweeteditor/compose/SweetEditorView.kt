@@ -84,6 +84,7 @@ import io.github.rotalexdev.sweeteditor.core.SweetEditorState
 import io.github.rotalexdev.sweeteditor.core.SyntaxProvider
 import io.github.rotalexdev.sweeteditor.core.CoreImeCommand
 import io.github.rotalexdev.sweeteditor.core.CoreImeOffsetRange
+import io.github.rotalexdev.sweeteditor.core.CoreImeSelection
 import io.github.rotalexdev.sweeteditor.core.CorePoint
 import io.github.rotalexdev.sweeteditor.core.TokenKind
 import io.github.rotalexdev.sweeteditor.core.decodeEditorActionResult
@@ -307,44 +308,123 @@ public fun SweetEditorView(
         plainText: String = "",
     ) {
         val id = imeSessionId ?: return
-        val target = CoreImeOffsetRange(
+        fun docRange(r: TextRange?) = CoreImeOffsetRange(
             coordinateSpace = 0,
-            startUtf16 = (range?.start ?: 0).toLong(),
-            endUtf16 = (range?.end ?: 0).toLong(),
+            startUtf16 = (r?.start ?: 0).toLong(),
+            endUtf16 = (r?.end ?: 0).toLong(),
         )
-        fun command(kind: Int, text: String) =
-            CoreImeCommand(kind = kind, targetRange = target, text = text)
-        val commands = when (transition) {
-            ImeCompositionTransition.BEGIN -> listOf(
-                command(IME_CMD_COMPOSITION_BEGIN, ""),
-                command(IME_CMD_COMPOSITION_UPDATE, composingText),
+        fun compCommand(kind: Int, from: Int, to: Int, text: String) = CoreImeCommand(
+            kind = kind,
+            targetRange = CoreImeOffsetRange(3, from.toLong(), to.toLong()),
+            selectionAfter = CoreImeSelection(3, text.length.toLong(), text.length.toLong(), 0),
+            text = text,
+        )
+        fun restartSession() {
+            // FINISH closes the core session; plain typing after a
+            // composition needs a fresh one (verified against core).
+            imeSessionId = active.imeBeginSession(IME_MODEL_COMMAND)
+                ?.takeIf { it.isNotEmpty() }
+                ?.let {
+                    try {
+                        decodeImeState(it).sessionId
+                    } catch (_: IllegalArgumentException) {
+                        null
+                    }
+                }
+                ?.takeIf { it != 0L }
+        }
+        when (transition) {
+            ImeCompositionTransition.BEGIN -> {
+                applyActionResult(
+                    active.imeApplyCommands(
+                        encodeImeCommandBatch(
+                            id,
+                            listOf(CoreImeCommand(IME_CMD_COMPOSITION_BEGIN, docRange(range))),
+                        ),
+                    ),
+                )
+                applyActionResult(
+                    active.imeApplyCommands(
+                        encodeImeCommandBatch(
+                            id,
+                            listOf(compCommand(IME_CMD_COMPOSITION_UPDATE, 0, 0, composingText)),
+                        ),
+                    ),
+                )
+            }
+            ImeCompositionTransition.UPDATE -> applyActionResult(
+                active.imeApplyCommands(
+                    encodeImeCommandBatch(
+                        id,
+                        listOf(
+                            compCommand(
+                                IME_CMD_COMPOSITION_UPDATE,
+                                0,
+                                lastComposingText.length,
+                                composingText,
+                            ),
+                        ),
+                    ),
+                ),
             )
-            ImeCompositionTransition.UPDATE -> listOf(
-                command(IME_CMD_COMPOSITION_UPDATE, composingText),
-            )
-            ImeCompositionTransition.COMMIT -> listOf(
-                command(IME_CMD_COMPOSITION_COMMIT, composingText),
-                command(IME_CMD_COMPOSITION_FINISH, ""),
-            )
-            ImeCompositionTransition.FINISH -> listOf(
-                command(IME_CMD_COMPOSITION_FINISH, ""),
-            )
+            ImeCompositionTransition.COMMIT -> {
+                applyActionResult(
+                    active.imeApplyCommands(
+                        encodeImeCommandBatch(
+                            id,
+                            listOf(
+                                CoreImeCommand(
+                                    IME_CMD_COMPOSITION_COMMIT,
+                                    docRange(range),
+                                    text = composingText,
+                                ),
+                                CoreImeCommand(IME_CMD_COMPOSITION_FINISH, docRange(range)),
+                            ),
+                        ),
+                    ),
+                )
+                restartSession()
+            }
+            ImeCompositionTransition.FINISH -> {
+                applyActionResult(
+                    active.imeApplyCommands(
+                        encodeImeCommandBatch(
+                            id,
+                            listOf(CoreImeCommand(IME_CMD_COMPOSITION_FINISH, docRange(range))),
+                        ),
+                    ),
+                )
+                restartSession()
+            }
             ImeCompositionTransition.NONE -> {
                 if (plainRange == null) return
-                listOf(
-                    CoreImeCommand(
-                        kind = IME_CMD_COMPOSITION_COMMIT,
-                        targetRange = CoreImeOffsetRange(
-                            coordinateSpace = 0,
-                            startUtf16 = plainRange.start.toLong(),
-                            endUtf16 = plainRange.end.toLong(),
+                val caret = plainRange.start + plainText.length
+                applyActionResult(
+                    active.imeApplyCommands(
+                        encodeImeCommandBatch(
+                            id,
+                            listOf(
+                                CoreImeCommand(
+                                    kind = IME_CMD_COMPOSITION_COMMIT,
+                                    targetRange = if (plainRange.collapsed) {
+                                        CoreImeOffsetRange(0, -1, -1)
+                                    } else {
+                                        docRange(plainRange)
+                                    },
+                                    selectionAfter = CoreImeSelection(
+                                        0,
+                                        caret.toLong(),
+                                        caret.toLong(),
+                                        0,
+                                    ),
+                                    text = plainText,
+                                ),
+                            ),
                         ),
-                        text = plainText,
                     ),
                 )
             }
         }
-        applyActionResult(active.imeApplyCommands(encodeImeCommandBatch(id, commands)))
     }
     // The text field leaves composition when read-only, so its
     // onFocusChanged may never report the focus loss; reset here so
