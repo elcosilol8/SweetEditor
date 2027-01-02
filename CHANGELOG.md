@@ -8,7 +8,7 @@
   carries KDoc (29 undocumented real API entries closed; constructor
   properties stay covered by their class KDoc).
 - Perf finding: scroll jumps on a 100k-line document measure
-  ~1.2-1.7 s/jump inside the core (width re-measure per jump);
+  ~1.2 s per 1k-line jump and ~20 s per 11k-line jump inside the core;
   documented in docs/PERFORMANCE.md with a tripwire test.
 - Large-file perf: deterministic 100k-line native test (open, render,
   scroll, search, edit) with generous anti-flaky budgets, run in the

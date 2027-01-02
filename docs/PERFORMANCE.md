@@ -86,4 +86,7 @@ crossed JNI with a fresh string. A JNI width cache was tried and
 reverted: it did not help (171 s), so the cost is inside the core's
 own scan/logging, not the callback crossing. The test now uses 10
 jumps with a 30 s tripwire over the measured ~1.2-1.7 s/jump
-baseline; fixing the jump cost itself is core-side work.
+baseline. Worse: jump cost grows with distance — 10 jumps of
+~11k lines took 198 s (~20 s/jump), so a far goto-line on a
+100k-line file effectively hangs inside the core. Fixing that is
+core-side work; the test gates only page-sized jumps.
