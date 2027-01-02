@@ -15,6 +15,14 @@ set(SWEETEDITOR_BUILD_WASM_C_ABI OFF CACHE BOOL "" FORCE)
 set(SWEETEDITOR_BUILD_WASM_EMBIND OFF CACHE BOOL "" FORCE)
 # MIT core submodule at the repository root (static, so the JNI library is
 # self-contained apart from libc/libstdc++).
+# The core's static-lib merge step builds an extract path from the full
+# prebuilt path on Windows/MinGW, which is not a valid directory. On Windows
+# skip the merged static library and link the core objects plus simdutf
+# directly into the JNI library instead; the result is the same
+# self-contained binary.
+if(WIN32)
+  set(SWEETEDITOR_BUILD_STATIC OFF CACHE BOOL "" FORCE)
+endif()
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../../../external/SweetEditor
                  ${CMAKE_CURRENT_BINARY_DIR}/sweeteditor-core)
 find_package(JNI REQUIRED)
@@ -25,6 +33,12 @@ target_include_directories(sweeteditor_jni PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../../../../external/SweetEditor/include)
 if(TARGET sweeteditor_static)
   target_link_libraries(sweeteditor_jni PRIVATE sweeteditor_static)
+elseif(WIN32)
+  target_link_libraries(sweeteditor_jni PRIVATE
+      $<TARGET_OBJECTS:sweeteditor_core_objects>
+      $<TARGET_OBJECTS:sweeteditor_c_api_objects>
+      SweetEditor3p::Simdutf)
+  target_compile_definitions(sweeteditor_jni PRIVATE SWEETEDITOR_STATIC=1)
 else()
   target_link_libraries(sweeteditor_jni PRIVATE sweeteditor)
 endif()
