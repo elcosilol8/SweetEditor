@@ -158,6 +158,15 @@ private val MODIFIERS =
 private fun matchAt(pattern: Regex, line: String): MatchResult? = pattern.find(line)
 
 /**
+ * Column where capture [group] starts. `MatchGroup.range` is not in
+ * the common stdlib surface JS/Wasm compile against, so derive it
+ * from the match text: the name is the last occurrence of its own
+ * text inside the match (keywords/modifiers precede it).
+ */
+private fun columnOf(match: MatchResult, group: Int): Int =
+    match.range.first + match.value.lastIndexOf(match.groupValues[group]).coerceAtLeast(0)
+
+/**
  * Kotlin/Java/C/C++/Swift/Dart/Scala/Groovy declarations. Explicit
  * keyword declarations first; a bare `name(params) {` at member
  * depth is a method/constructor (control-flow keywords excluded),
@@ -202,7 +211,7 @@ private fun cFamilySymbols(masked: List<String>, language: SyntaxLanguage): List
             }
             out += FlatSymbol(
                 type.groupValues[2], kind, i,
-                type.groups[2]!!.range.first, depth, type.groupValues[1],
+                columnOf(type, 2), depth, type.groupValues[1],
             )
             continue
         }
@@ -210,7 +219,7 @@ private fun cFamilySymbols(masked: List<String>, language: SyntaxLanguage): List
         if (namespace != null) {
             out += FlatSymbol(
                 namespace.groupValues[1], SymbolKind.NAMESPACE, i,
-                namespace.groups[1]!!.range.first, depth, null,
+                columnOf(namespace, 1), depth, null,
             )
             continue
         }
@@ -220,7 +229,7 @@ private fun cFamilySymbols(masked: List<String>, language: SyntaxLanguage): List
             out += FlatSymbol(
                 funMatch.groupValues[2],
                 if (depth == 0) SymbolKind.FUNCTION else SymbolKind.METHOD,
-                i, funMatch.groups[2]!!.range.first, depth,
+                i, columnOf(funMatch, 2), depth,
                 receiver.ifEmpty { null },
             )
             continue
@@ -230,7 +239,7 @@ private fun cFamilySymbols(masked: List<String>, language: SyntaxLanguage): List
             out += FlatSymbol(
                 keywordFunction.groupValues[1],
                 if (depth == 0) SymbolKind.FUNCTION else SymbolKind.METHOD,
-                i, keywordFunction.groups[1]!!.range.first, depth, null,
+                i, columnOf(keywordFunction, 1), depth, null,
             )
             continue
         }
@@ -238,7 +247,7 @@ private fun cFamilySymbols(masked: List<String>, language: SyntaxLanguage): List
         if (alias != null && depth <= 1) {
             out += FlatSymbol(
                 alias.groupValues[1], SymbolKind.TYPE, i,
-                alias.groups[1]!!.range.first, depth, null,
+                columnOf(alias, 1), depth, null,
             )
             continue
         }
@@ -251,7 +260,7 @@ private fun cFamilySymbols(masked: List<String>, language: SyntaxLanguage): List
                 } else {
                     SymbolKind.PROPERTY
                 },
-                i, property.groups[2]!!.range.first, depth, null,
+                i, columnOf(property, 2), depth, null,
             )
             continue
         }
@@ -273,7 +282,7 @@ private fun cFamilySymbols(masked: List<String>, language: SyntaxLanguage): List
                 method.groupValues[1].isEmpty() -> SymbolKind.CONSTRUCTOR
                 else -> SymbolKind.METHOD
             },
-            i, method.groups[2]!!.range.first, depth,
+            i, columnOf(method, 2), depth,
             method.groupValues[1].ifEmpty { null },
         )
     }
@@ -319,7 +328,7 @@ private fun scriptSymbols(masked: List<String>): List<FlatSymbol> {
             }
             out += FlatSymbol(
                 type.groupValues[2], kind, i,
-                type.groups[2]!!.range.first, depth, type.groupValues[1],
+                columnOf(type, 2), depth, type.groupValues[1],
             )
             continue
         }
@@ -327,7 +336,7 @@ private fun scriptSymbols(masked: List<String>): List<FlatSymbol> {
         if (alias != null && depth == 0) {
             out += FlatSymbol(
                 alias.groupValues[1], SymbolKind.TYPE, i,
-                alias.groups[1]!!.range.first, depth, null,
+                columnOf(alias, 1), depth, null,
             )
             continue
         }
@@ -336,7 +345,7 @@ private fun scriptSymbols(masked: List<String>): List<FlatSymbol> {
             out += FlatSymbol(
                 function.groupValues[1],
                 if (depth == 0) SymbolKind.FUNCTION else SymbolKind.METHOD,
-                i, function.groups[1]!!.range.first, depth, null,
+                i, columnOf(function, 1), depth, null,
             )
             continue
         }
@@ -345,7 +354,7 @@ private fun scriptSymbols(masked: List<String>): List<FlatSymbol> {
             out += FlatSymbol(
                 arrow.groupValues[2],
                 if (depth == 0) SymbolKind.FUNCTION else SymbolKind.PROPERTY,
-                i, arrow.groups[2]!!.range.first, depth, null,
+                i, columnOf(arrow, 2), depth, null,
             )
             continue
         }
@@ -359,7 +368,7 @@ private fun scriptSymbols(masked: List<String>): List<FlatSymbol> {
                     } else {
                         SymbolKind.METHOD
                     },
-                    i, method.groups[1]!!.range.first, depth, null,
+                    i, columnOf(method, 1), depth, null,
                 )
                 continue
             }
@@ -368,7 +377,7 @@ private fun scriptSymbols(masked: List<String>): List<FlatSymbol> {
         if (constant != null && depth == 0) {
             out += FlatSymbol(
                 constant.groupValues[1], SymbolKind.CONSTANT, i,
-                constant.groups[1]!!.range.first, depth, null,
+                columnOf(constant, 1), depth, null,
             )
         }
     }
@@ -394,7 +403,7 @@ private fun pythonSymbols(masked: List<String>): List<FlatSymbol> {
                 } else {
                     SymbolKind.METHOD
                 },
-                i, match.groups[3]!!.range.first, indents.depth(indent), null,
+                i, columnOf(match, 3), indents.depth(indent), null,
             )
             continue
         }
@@ -404,7 +413,7 @@ private fun pythonSymbols(masked: List<String>): List<FlatSymbol> {
         ) {
             out += FlatSymbol(
                 assign.groupValues[2], SymbolKind.CONSTANT, i,
-                assign.groups[2]!!.range.first, indents.depth(0), null,
+                columnOf(assign, 2), indents.depth(0), null,
             )
         }
     }
@@ -429,7 +438,7 @@ private fun rustSymbols(masked: List<String>): List<FlatSymbol> {
         if (impl != null && depth == 0) {
             out += FlatSymbol(
                 impl.groupValues[2].substringBefore('<'), SymbolKind.OBJECT, i,
-                impl.groups[2]!!.range.first, depth,
+                columnOf(impl, 2), depth,
                 impl.groupValues[1].ifEmpty { null }?.let { "impl $it for" } ?: "impl",
             )
             continue
@@ -450,7 +459,7 @@ private fun rustSymbols(masked: List<String>): List<FlatSymbol> {
         }
         out += FlatSymbol(
             decl.groupValues[2], kind, i,
-            decl.groups[2]!!.range.first, depth, decl.groupValues[1],
+            columnOf(decl, 2), depth, decl.groupValues[1],
         )
     }
     return out
@@ -472,7 +481,7 @@ private fun goSymbols(masked: List<String>): List<FlatSymbol> {
             out += FlatSymbol(
                 function.groupValues[2],
                 if (receiver.isEmpty()) SymbolKind.FUNCTION else SymbolKind.METHOD,
-                i, function.groups[2]!!.range.first,
+                i, columnOf(function, 2),
                 // Go methods live at file level; nesting them under
                 // whatever declaration precedes would lie, so the
                 // receiver rides in detail at depth 0.
@@ -490,7 +499,7 @@ private fun goSymbols(masked: List<String>): List<FlatSymbol> {
                 } else {
                     SymbolKind.STRUCT
                 },
-                i, type.groups[1]!!.range.first, 0, type.groupValues[2],
+                i, columnOf(type, 1), 0, type.groupValues[2],
             )
             continue
         }
@@ -498,7 +507,7 @@ private fun goSymbols(masked: List<String>): List<FlatSymbol> {
         if (alias != null) {
             out += FlatSymbol(
                 alias.groupValues[1], SymbolKind.TYPE, i,
-                alias.groups[1]!!.range.first, 0, null,
+                columnOf(alias, 1), 0, null,
             )
             continue
         }
@@ -506,7 +515,7 @@ private fun goSymbols(masked: List<String>): List<FlatSymbol> {
         if (constant != null) {
             out += FlatSymbol(
                 constant.groupValues[1], SymbolKind.CONSTANT, i,
-                constant.groups[1]!!.range.first, 0, null,
+                columnOf(constant, 1), 0, null,
             )
         }
     }
@@ -530,7 +539,7 @@ private fun rubySymbols(masked: List<String>): List<FlatSymbol> {
                     "module" -> SymbolKind.MODULE
                     else -> if (indent == 0) SymbolKind.FUNCTION else SymbolKind.METHOD
                 },
-                i, match.groups[3]!!.range.first, indents.depth(indent), null,
+                i, columnOf(match, 3), indents.depth(indent), null,
             )
             continue
         }
@@ -538,7 +547,7 @@ private fun rubySymbols(masked: List<String>): List<FlatSymbol> {
         if (constant != null) {
             out += FlatSymbol(
                 constant.groupValues[1], SymbolKind.CONSTANT, i,
-                constant.groups[1]!!.range.first, indents.depth(0), null,
+                columnOf(constant, 1), indents.depth(0), null,
             )
         }
     }
@@ -561,7 +570,7 @@ private fun luaSymbols(masked: List<String>): List<FlatSymbol> {
         out += FlatSymbol(
             match.groupValues[2].substringAfterLast('.').substringAfterLast(':'),
             if (indent == 0) SymbolKind.FUNCTION else SymbolKind.METHOD,
-            i, match.groups[2]!!.range.first, indents.depth(indent),
+            i, columnOf(match, 2), indents.depth(indent),
             match.groupValues[2].substringBeforeLast('.', "").ifEmpty { null },
         )
     }
@@ -579,7 +588,7 @@ private fun shellSymbols(masked: List<String>): List<FlatSymbol> {
         if (match.groupValues[group] in CONTROL_WORDS) continue
         out += FlatSymbol(
             match.groupValues[group], SymbolKind.FUNCTION, i,
-            match.groups[group]!!.range.first, 0, null,
+            columnOf(match, group), 0, null,
         )
     }
     return out
@@ -602,7 +611,7 @@ private fun phpSymbols(masked: List<String>): List<FlatSymbol> {
         if (namespace != null) {
             out += FlatSymbol(
                 namespace.groupValues[1], SymbolKind.NAMESPACE, i,
-                namespace.groups[1]!!.range.first, depth, null,
+                columnOf(namespace, 1), depth, null,
             )
             continue
         }
@@ -616,7 +625,7 @@ private fun phpSymbols(masked: List<String>): List<FlatSymbol> {
                     "enum" -> SymbolKind.ENUM
                     else -> SymbolKind.CLASS
                 },
-                i, type.groups[2]!!.range.first, depth, type.groupValues[1],
+                i, columnOf(type, 2), depth, type.groupValues[1],
             )
             continue
         }
@@ -625,7 +634,7 @@ private fun phpSymbols(masked: List<String>): List<FlatSymbol> {
             out += FlatSymbol(
                 function.groupValues[1],
                 if (depth == 0) SymbolKind.FUNCTION else SymbolKind.METHOD,
-                i, function.groups[1]!!.range.first, depth, null,
+                i, columnOf(function, 1), depth, null,
             )
         }
     }
@@ -645,7 +654,7 @@ private fun haskellSymbols(masked: List<String>): List<FlatSymbol> {
         if (module != null) {
             out += FlatSymbol(
                 module.groupValues[1], SymbolKind.MODULE, i,
-                module.groups[1]!!.range.first, 0, null,
+                columnOf(module, 1), 0, null,
             )
             continue
         }
@@ -658,7 +667,7 @@ private fun haskellSymbols(masked: List<String>): List<FlatSymbol> {
                     "type" -> SymbolKind.TYPE
                     else -> SymbolKind.STRUCT
                 },
-                i, decl.groups[2]!!.range.first, 0, decl.groupValues[1],
+                i, columnOf(decl, 2), 0, decl.groupValues[1],
             )
             continue
         }
@@ -666,7 +675,7 @@ private fun haskellSymbols(masked: List<String>): List<FlatSymbol> {
         if (signature != null) {
             out += FlatSymbol(
                 signature.groupValues[1], SymbolKind.FUNCTION, i,
-                signature.groups[1]!!.range.first, 0, null,
+                columnOf(signature, 1), 0, null,
             )
         }
     }
@@ -684,7 +693,7 @@ private fun markdownSymbols(
         val match = matchAt(headingPattern, lines[i]) ?: continue
         out += FlatSymbol(
             match.groupValues[2], SymbolKind.HEADING, i,
-            match.groups[2]!!.range.first, match.groupValues[1].length - 1,
+            columnOf(match, 2), match.groupValues[1].length - 1,
             "h${match.groupValues[1].length}",
         )
     }
@@ -701,7 +710,7 @@ private fun jsonSymbols(lines: List<String>, masked: List<String>): List<FlatSym
         // inside a string value never appears (its line is masked).
         out += FlatSymbol(
             match.groupValues[1], SymbolKind.KEY, i,
-            match.groups[1]!!.range.first, (depths[i] - 1).coerceAtLeast(0), null,
+            columnOf(match, 1), (depths[i] - 1).coerceAtLeast(0), null,
         )
     }
     return out
@@ -715,7 +724,7 @@ private fun yamlSymbols(lines: List<String>, masked: List<String>): List<FlatSym
         val match = matchAt(keyPattern, masked[i]) ?: continue
         out += FlatSymbol(
             match.groupValues[2], SymbolKind.KEY, i,
-            match.groups[2]!!.range.first, indents.depth(indentOf(lines[i])), null,
+            columnOf(match, 2), indents.depth(indentOf(lines[i])), null,
         )
     }
     return out
@@ -732,7 +741,7 @@ private fun tomlSymbols(lines: List<String>, masked: List<String>): List<FlatSym
             inSection = true
             out += FlatSymbol(
                 section.groupValues[1], SymbolKind.SECTION, i,
-                section.groups[1]!!.range.first, 0, null,
+                columnOf(section, 1), 0, null,
             )
             continue
         }
@@ -740,7 +749,7 @@ private fun tomlSymbols(lines: List<String>, masked: List<String>): List<FlatSym
         if (key != null) {
             out += FlatSymbol(
                 key.groupValues[1], SymbolKind.KEY, i,
-                key.groups[1]!!.range.first, if (inSection) 1 else 0, null,
+                columnOf(key, 1), if (inSection) 1 else 0, null,
             )
         }
     }
@@ -779,7 +788,7 @@ private fun markupSymbols(lines: List<String>, masked: List<String>): List<FlatS
                 }
             out += FlatSymbol(
                 name, SymbolKind.TAG, i,
-                match.groups[2]!!.range.first, stack.size, detail,
+                columnOf(match, 2), stack.size, detail,
             )
             if (!selfClosing) stack += name.lowercase()
         }
@@ -827,7 +836,7 @@ private fun sqlSymbols(masked: List<String>): List<FlatSymbol> {
                 "TYPE" -> SymbolKind.TYPE
                 else -> SymbolKind.KEY
             },
-            i, match.groups[2]!!.range.first, 0, match.groupValues[1].lowercase(),
+            i, columnOf(match, 2), 0, match.groupValues[1].lowercase(),
         )
     }
     return out
